@@ -102,7 +102,13 @@ export interface McpToolDefinition {
 }
 
 const GRAFT_HOST_ENV = (import.meta.env.VITE_GRAFT_HOST ?? "").trim();
-const NORMALIZED_HOST = GRAFT_HOST_ENV.replace(/^https?:\/\//, "")
+const RUNTIME_RENDER_HOST =
+  typeof window !== "undefined" &&
+  window.location.hostname.endsWith(".onrender.com")
+    ? "trip-rescue-backend.onrender.com"
+    : "";
+const NORMALIZED_HOST = (GRAFT_HOST_ENV || RUNTIME_RENDER_HOST)
+  .replace(/^https?:\/\//, "")
   .replace(/^wss?:\/\//, "")
   .replace(/\/+$/, "");
 
@@ -162,7 +168,9 @@ async function ensureMcpSession(): Promise<string> {
 
   const sid = res.headers.get("mcp-session-id");
   if (!sid) {
-    throw new Error("MCP server did not return an Mcp-Session-Id header");
+    throw new Error(
+      "MCP endpoint did not return Mcp-Session-Id (switch transport to Graft WS for cross-origin browser calls)"
+    );
   }
   mcpSessionId = sid;
   return sid;

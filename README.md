@@ -1,6 +1,6 @@
 # TripRescue AI
 
-**Live Demo:** https://trip-rescue-ui.onrender.com/ · **Recovery Desk App:** https://trip-rescue-ui.onrender.com/app
+**Live Frontend:** https://trip-rescue-ui.onrender.com/ · **Recovery Desk App:** https://trip-rescue-ui.onrender.com/app · **Live Backend (Graftcode Gateway):** https://trip-rescue-backend.onrender.com (Vision: `/GV`, MCP: `/mcp`, WS: `/ws`)
 
 **Autonomous flight disruption recovery concierge** built with Python 3.13, [Graftcode Gateway](https://github.com/grft-dev/graftcode-gateway), Model Context Protocol (MCP), `@anthropic-ai/sdk` (`claude-opus-5-5`), and a React + TypeScript web interface.
 

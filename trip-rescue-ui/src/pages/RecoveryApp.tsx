@@ -159,7 +159,7 @@ export function RecoveryApp({
   onNavigateLanding,
 }: RecoveryAppProps) {
   const [composerInput, setComposerInput] = useState("");
-  const [mode, setMode] = useState<TransportMode>("mcp-http");
+  const [mode, setMode] = useState<TransportMode>("graft-ws");
   const [busy, setBusy] = useState(false);
   const [checkingHealth, setCheckingHealth] = useState(false);
   const [messages, setMessages] = useState<ChatMessage[]>([WELCOME_MESSAGE]);
@@ -268,9 +268,17 @@ export function RecoveryApp({
     }
   }
 
-  async function executePrompt(rawText: string, forceFallback = false) {
+  async function executePrompt(
+    rawText: string,
+    options?: { forceFallback?: boolean; overrideMode?: TransportMode }
+  ) {
     const trimmed = rawText.trim();
     if (!trimmed || busy) return;
+
+    const activeMode = options?.overrideMode ?? mode;
+    if (options?.overrideMode && options.overrideMode !== mode) {
+      setMode(options.overrideMode);
+    }
 
     setComposerInput("");
     setMobileSidebarOpen(false);
@@ -287,8 +295,8 @@ export function RecoveryApp({
     try {
       const result = await runDynamicTripRescue(
         trimmed,
-        mode,
-        forceFallback ? null : anthropicKey,
+        activeMode,
+        options?.forceFallback ? null : anthropicKey,
         setTrace
       );
       onGatewayStatusChange(true);
@@ -780,12 +788,30 @@ export function RecoveryApp({
                             <RotateCcw size={13} />
                             <span>Retry request</span>
                           </button>
+                          {mode === "mcp-http" && (
+                            <button
+                              type="button"
+                              className="recheck-btn"
+                              disabled={busy}
+                              onClick={() =>
+                                void executePrompt(msg.retryQuery!, {
+                                  overrideMode: "graft-ws",
+                                })
+                              }
+                            >
+                              Switch to Graft WS
+                            </button>
+                          )}
                           {hasClaudeKey && (
                             <button
                               type="button"
                               className="recheck-btn"
                               disabled={busy}
-                              onClick={() => void executePrompt(msg.retryQuery!, true)}
+                              onClick={() =>
+                                void executePrompt(msg.retryQuery!, {
+                                  forceFallback: true,
+                                })
+                              }
                             >
                               Run via zero-key MCP fallback
                             </button>
