@@ -1,0 +1,5 @@
+[project]
+name = "trip-rescue-service"
+version = "1.0.0"
+requires-python = ">=3.8"
+description = "TripRescue AI travel and flight disruption recovery service exposed via Graftcode"

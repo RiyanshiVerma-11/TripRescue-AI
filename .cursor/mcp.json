@@ -1,6 +1,6 @@
 {
   "mcpServers": {
-    "energy-service": {
+    "trip-rescue-service": {
       "url": "http://localhost:80/mcp"
     }
   }
