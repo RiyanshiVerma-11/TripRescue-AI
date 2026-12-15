@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "energy-service": {
+      "command": "npx",
+      "args": ["-y", "mcp-remote", "http://localhost:80/mcp"]
+    }
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "mcpServers": {
+    "energy-service": {
+      "url": "http://localhost:80/mcp"
+    }
+  }
+}
