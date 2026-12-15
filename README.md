@@ -1,5 +1,7 @@
 # TripRescue AI
 
+**Live Demo:** https://trip-rescue-ui.onrender.com/ · **Recovery Desk App:** https://trip-rescue-ui.onrender.com/app
+
 **Autonomous flight disruption recovery concierge** built with Python 3.13, [Graftcode Gateway](https://github.com/grft-dev/graftcode-gateway), Model Context Protocol (MCP), `@anthropic-ai/sdk` (`claude-opus-5-5`), and a React + TypeScript web interface.
 
 When an Indian domestic flight is delayed or cancelled, a single Hinglish or English prompt checks live disruption status, compares or confirms protected-waiver alternate flights, shifts the linked hotel reservation to late check-in (`+45 min` transfer buffer with fee waiver), and submits a priority DGCA compensation claim — with zero REST controllers or custom API boilerplate.
