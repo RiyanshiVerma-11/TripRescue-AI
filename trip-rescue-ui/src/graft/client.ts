@@ -84,11 +84,21 @@ export interface TraceStep {
 }
 
 export interface RecoveryBundle {
-  flightStatus: FlightStatusPayload;
+  flightStatus?: FlightStatusPayload;
   alternateFlight?: AlternateFlightPayload;
   hotelCheckin?: HotelCheckinPayload;
   delayClaim?: DelayClaimPayload;
   transportMode: TransportMode;
+}
+
+export interface McpToolDefinition {
+  name: string;
+  description: string;
+  inputSchema: {
+    type: "object";
+    properties?: Record<string, unknown>;
+    required?: string[];
+  };
 }
 
 const GRAFT_WS_URL =
@@ -102,7 +112,7 @@ GraftConfig.stateless = true;
 let mcpSessionId: string | null = null;
 
 /** Unwrap double-encoded JSON returned in MCP text content when needed. */
-function parseBackendJson<T>(raw: unknown): T {
+export function parseBackendJson<T>(raw: unknown): T {
   let value = raw;
   for (let i = 0; i < 2; i++) {
     if (typeof value === "string") {
@@ -146,11 +156,8 @@ async function ensureMcpSession(): Promise<string> {
   return sid;
 }
 
-/** Execute one MCP tool over HTTP POST /mcp, re-initializing if the session expired. */
-async function callMcpTool<T>(
-  toolName: string,
-  args: Record<string, unknown>
-): Promise<T> {
+/** Perform an authenticated MCP JSON-RPC request, re-initializing if the session expired. */
+async function postMcpRpc(method: string, params: Record<string, unknown>) {
   const invoke = async (sid: string) =>
     fetch(GRAFT_MCP_URL, {
       method: "POST",
@@ -162,8 +169,8 @@ async function callMcpTool<T>(
       body: JSON.stringify({
         jsonrpc: "2.0",
         id: Date.now(),
-        method: "tools/call",
-        params: { name: toolName, arguments: args },
+        method,
+        params,
       }),
     });
 
@@ -175,22 +182,46 @@ async function callMcpTool<T>(
     res = await invoke(sid);
   }
   if (!res.ok) {
-    throw new Error(`MCP tool ${toolName} failed with HTTP ${res.status}`);
+    throw new Error(`MCP ${method} failed with HTTP ${res.status}`);
   }
 
   const payload = await res.json();
   if (payload.error) {
-    throw new Error(payload.error.message || `MCP error calling ${toolName}`);
+    throw new Error(payload.error.message || `MCP error in ${method}`);
   }
+  return payload.result;
+}
 
+/** Discover live MCP tool schemas exposed by Graftcode Gateway via `tools/list`. */
+export async function discoverMcpTools(): Promise<McpToolDefinition[]> {
+  const result = await postMcpRpc("tools/list", {});
+  const tools = Array.isArray(result?.tools) ? result.tools : [];
+  return tools.map((tool: Record<string, unknown>) => ({
+    name: String(tool.name ?? ""),
+    description: String(tool.description ?? ""),
+    inputSchema: (tool.inputSchema as McpToolDefinition["inputSchema"]) ?? {
+      type: "object",
+      properties: {},
+    },
+  }));
+}
+
+/** Execute one MCP tool over HTTP POST /mcp. */
+export async function callMcpTool<T>(
+  toolName: string,
+  args: Record<string, unknown>
+): Promise<T> {
+  const result = await postMcpRpc("tools/call", {
+    name: toolName,
+    arguments: args,
+  });
   const rawValue =
-    payload.result?.structuredContent?.value ??
-    payload.result?.content?.[0]?.text;
+    result?.structuredContent?.value ?? result?.content?.[0]?.text;
   return parseBackendJson<T>(rawValue);
 }
 
 /** Add 45 minutes to an ISO-8601 +05:30 timestamp for hotel arrival transfer. */
-function computeCheckinWindow(arrivalIso: string): string {
+export function computeCheckinWindow(arrivalIso: string): string {
   const parsed = new Date(arrivalIso);
   if (Number.isNaN(parsed.getTime())) {
     return "2026-12-16T00:15:00+05:30";
@@ -201,18 +232,52 @@ function computeCheckinWindow(arrivalIso: string): string {
   return ist.toISOString().replace("Z", "+05:30").slice(0, 19) + "+05:30";
 }
 
-/** Invoke a backend operation through either Graftcode WebSocket or MCP HTTP. */
-async function invokeOperation<T>(
+/** Invoke any TripRescue backend tool via Graftcode WebSocket or MCP HTTP. */
+export async function invokeBackendTool(
   mode: TransportMode,
-  mcpName: string,
-  mcpArgs: Record<string, unknown>,
-  graftCall: () => Promise<string>
-): Promise<T> {
+  toolName: string,
+  args: Record<string, unknown>
+): Promise<unknown> {
   if (mode === "mcp-http") {
-    return callMcpTool<T>(mcpName, mcpArgs);
+    return callMcpTool(toolName, args);
   }
-  const raw = await graftCall();
-  return parseBackendJson<T>(raw);
+
+  switch (toolName) {
+    case "check_flight_status": {
+      const raw = await TripRescueService.checkFlightStatus(
+        String(args.flight_query ?? "")
+      );
+      return parseBackendJson(raw);
+    }
+    case "find_alternate_flights": {
+      const raw = await TripRescueService.findAlternateFlights(
+        String(args.origin_code ?? ""),
+        String(args.destination_code ?? ""),
+        String(args.original_flight ?? ""),
+        Boolean(args.auto_book)
+      );
+      return parseBackendJson(raw);
+    }
+    case "update_hotel_checkin": {
+      const raw = await TripRescueService.updateHotelCheckin(
+        String(args.hotel_booking_id ?? ""),
+        String(args.new_checkin_time ?? ""),
+        String(args.reason ?? "")
+      );
+      return parseBackendJson(raw);
+    }
+    case "file_delay_claim": {
+      const raw = await TripRescueService.fileDelayClaim(
+        String(args.pnr ?? ""),
+        String(args.disrupted_flight ?? ""),
+        String(args.claim_type ?? ""),
+        String(args.reason ?? "")
+      );
+      return parseBackendJson(raw);
+    }
+    default:
+      throw new Error(`Unknown TripRescue tool: ${toolName}`);
+  }
 }
 
 /** Check whether the gateway HTTP status route responds OK. */
@@ -223,152 +288,4 @@ export async function checkGatewayHealth(): Promise<boolean> {
   } catch {
     return false;
   }
-}
-
-/**
- * Chain the 4 TripRescue backend methods to resolve a flight disruption request.
- * Reports per-step execution updates so the UI displays live orchestration progress.
- */
-export async function runTripRescueChain(
-  userQuery: string,
-  mode: TransportMode,
-  onTraceUpdate: (steps: TraceStep[]) => void
-): Promise<RecoveryBundle> {
-  const steps: TraceStep[] = [
-    {
-      id: "step-1",
-      methodName: "check_flight_status",
-      argsPreview: JSON.stringify({ flight_query: userQuery }),
-      status: "pending",
-    },
-    {
-      id: "step-2",
-      methodName: "find_alternate_flights",
-      argsPreview: "Waiting for flight status...",
-      status: "pending",
-    },
-    {
-      id: "step-3",
-      methodName: "update_hotel_checkin",
-      argsPreview: "Waiting for alternate arrival time...",
-      status: "pending",
-    },
-    {
-      id: "step-4",
-      methodName: "file_delay_claim",
-      argsPreview: "Waiting for PNR and disruption reason...",
-      status: "pending",
-    },
-  ];
-
-  const emit = () => onTraceUpdate(steps.map((s) => ({ ...s })));
-  emit();
-
-  async function runStep<T>(
-    index: number,
-    argsPreview: string,
-    exec: () => Promise<T>
-  ): Promise<T> {
-    steps[index].argsPreview = argsPreview;
-    steps[index].status = "running";
-    emit();
-    const start = performance.now();
-    try {
-      const result = await exec();
-      steps[index].status = "done";
-      steps[index].durationMs = Math.round(performance.now() - start);
-      steps[index].result = result;
-      emit();
-      return result;
-    } catch (err) {
-      steps[index].status = "error";
-      steps[index].durationMs = Math.round(performance.now() - start);
-      steps[index].error = err instanceof Error ? err.message : String(err);
-      emit();
-      throw err;
-    }
-  }
-
-  const flightStatus = await runStep<FlightStatusPayload>(
-    0,
-    JSON.stringify({ flight_query: userQuery }),
-    () =>
-      invokeOperation(
-        mode,
-        "check_flight_status",
-        { flight_query: userQuery },
-        () => TripRescueService.checkFlightStatus(userQuery)
-      )
-  );
-
-  const altArgs = {
-    origin_code: flightStatus.origin_code,
-    destination_code: flightStatus.destination_code,
-    original_flight: flightStatus.flight_number,
-    auto_book: true,
-  };
-  const alternateFlight = await runStep<AlternateFlightPayload>(
-    1,
-    JSON.stringify(altArgs),
-    () =>
-      invokeOperation(mode, "find_alternate_flights", altArgs, () =>
-        TripRescueService.findAlternateFlights(
-          altArgs.origin_code,
-          altArgs.destination_code,
-          altArgs.original_flight,
-          altArgs.auto_book
-        )
-      )
-  );
-
-  const newCheckinTime = computeCheckinWindow(alternateFlight.arrival_time);
-  const hotelArgs = {
-    hotel_booking_id: flightStatus.hotel_booking_id,
-    new_checkin_time: newCheckinTime,
-    reason: `${flightStatus.flight_number} ${flightStatus.status}, rebooked ${alternateFlight.booked_flight_number}`,
-  };
-  const hotelCheckin = await runStep<HotelCheckinPayload>(
-    2,
-    JSON.stringify(hotelArgs),
-    () =>
-      invokeOperation(mode, "update_hotel_checkin", hotelArgs, () =>
-        TripRescueService.updateHotelCheckin(
-          hotelArgs.hotel_booking_id,
-          hotelArgs.new_checkin_time,
-          hotelArgs.reason
-        )
-      )
-  );
-
-  const claimType =
-    flightStatus.status === "CANCELLED"
-      ? "CANCELLATION_COMPENSATION"
-      : "DELAY_COMPENSATION";
-  const claimArgs = {
-    pnr: flightStatus.pnr,
-    disrupted_flight: flightStatus.flight_number,
-    claim_type: claimType,
-    reason: flightStatus.reason,
-  };
-  const delayClaim = await runStep<DelayClaimPayload>(
-    3,
-    JSON.stringify(claimArgs),
-    () =>
-      invokeOperation(mode, "file_delay_claim", claimArgs, () =>
-        TripRescueService.fileDelayClaim(
-          claimArgs.pnr,
-          claimArgs.disrupted_flight,
-          claimArgs.claim_type,
-          claimArgs.reason
-        )
-      )
-  );
-
-  return {
-    flightStatus,
-    alternateFlight,
-    hotelCheckin,
-    delayClaim,
-    transportMode: mode,
-  };
 }

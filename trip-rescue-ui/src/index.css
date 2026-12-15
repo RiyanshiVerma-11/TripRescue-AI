@@ -2247,6 +2247,143 @@ input:focus-visible {
   word-break: break-word;
 }
 
+/* Claude API Key & Dynamic MCP Agent Controls */
+.key-popover-anchor {
+  position: relative;
+}
+
+.agent-mode-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid var(--rule-strong);
+  background: var(--canvas);
+  color: var(--ink);
+  border-radius: 999px;
+  padding: 5px 11px;
+  font-size: 0.76rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.agent-mode-btn.claude-active {
+  border-color: var(--cobalt);
+  background: var(--cobalt-soft);
+  color: var(--cobalt);
+}
+
+.key-popover {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 8px);
+  width: min(330px, 88vw);
+  background: var(--surface);
+  border: 1px solid var(--rule-strong);
+  border-radius: 14px;
+  padding: 14px 16px;
+  box-shadow: 0 14px 36px rgba(9, 20, 38, 0.14);
+  z-index: 60;
+}
+
+.key-popover-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.key-popover-copy {
+  margin: 8px 0 12px;
+  font-size: 0.78rem;
+  color: var(--ink-secondary);
+  line-height: 1.5;
+}
+
+.key-popover-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.key-popover-input {
+  width: 100%;
+  border: 1px solid var(--rule-strong);
+  border-radius: 8px;
+  padding: 8px 10px;
+  font-size: 0.82rem;
+  background: var(--canvas);
+  color: var(--ink);
+}
+
+.key-popover-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.key-save-btn {
+  border: none;
+  border-radius: 8px;
+  padding: 7px 13px;
+  background: var(--cobalt);
+  color: #ffffff;
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.key-clear-btn {
+  border: 1px solid var(--rule-strong);
+  border-radius: 8px;
+  padding: 7px 11px;
+  background: var(--surface);
+  color: var(--ink-secondary);
+  font-size: 0.76rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.message-sender-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.orchestrator-pill {
+  font-size: 0.69rem;
+  font-weight: 600;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--cobalt-soft);
+  color: var(--cobalt);
+}
+
+.mcp-tools-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 11px;
+  border-radius: 9px;
+  background: var(--canvas);
+  border: 1px solid var(--rule);
+  margin-bottom: 14px;
+  font-size: 0.76rem;
+}
+
+.mcp-tools-label {
+  font-weight: 600;
+  color: var(--ink-secondary);
+}
+
+.mcp-tools-count {
+  font-weight: 700;
+  color: var(--emerald);
+}
+
 /* =========================================================
    RESPONSIVE BREAKPOINTS
    ========================================================= */
@@ -2406,7 +2543,8 @@ input:focus-visible {
   }
 
   .topbar-new-btn span,
-  .trace-toggle-btn span:first-of-type {
+  .trace-toggle-btn span:first-of-type,
+  .agent-mode-btn span {
     display: none;
   }
 }

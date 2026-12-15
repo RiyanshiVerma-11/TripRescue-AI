@@ -9,4 +9,4 @@ COPY ./pyproject.toml /usr/app/trip-rescue-service/
 
 EXPOSE 80
 
-CMD ["gg", "--modules", "./trip-rescue-service/", "--corsAllowedOrigins=*"]
+CMD ["sh", "-c", "if [ -n \"$GC_PROJECT_KEY\" ]; then exec gg --modules ./trip-rescue-service/ --corsAllowedOrigins=* --projectKey \"$GC_PROJECT_KEY\"; else exec gg --modules ./trip-rescue-service/ --corsAllowedOrigins=*; fi"]

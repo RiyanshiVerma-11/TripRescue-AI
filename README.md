@@ -1,8 +1,8 @@
 # TripRescue AI
 
-**Autonomous flight disruption recovery concierge** built with Python 3.13, [Graftcode Gateway](https://github.com/grft-dev/graftcode-gateway), Model Context Protocol (MCP), and a React + TypeScript web interface.
+**Autonomous flight disruption recovery concierge** built with Python 3.13, [Graftcode Gateway](https://github.com/grft-dev/graftcode-gateway), Model Context Protocol (MCP), `@anthropic-ai/sdk` (`claude-opus-5-5`), and a React + TypeScript web interface.
 
-When an Indian domestic flight is delayed or cancelled, a single Hinglish or English prompt checks live disruption status, confirms the earliest protected-waiver alternate flight, updates the linked hotel reservation to late check-in (`+45 min` transfer buffer with fee waiver), and submits a priority DGCA compensation claim — all with zero REST controllers or custom API boilerplate.
+When an Indian domestic flight is delayed or cancelled, a single Hinglish or English prompt checks live disruption status, compares or confirms protected-waiver alternate flights, shifts the linked hotel reservation to late check-in (`+45 min` transfer buffer with fee waiver), and submits a priority DGCA compensation claim — with zero REST controllers or custom API boilerplate.
 
 ---
 
@@ -17,10 +17,11 @@ TripRescue AI separates its **public product landing page** from its **dedicated
   - Midnight-navy interactive Scenario Workbench previewing Hinglish prompts, AI replies, and synchronized artifacts
   - Chronological 4-step orchestration breakdown, carrier/DGCA coverage highlights, and FAQ accordion
 - **Recovery Desk Chatbot App (`/app`)** — Full-viewport 3-zone agentic workspace:
-  - **Left Sidebar:** Quick-launch disrupted trips (`DEL882`, `BOM314`, `HYD501`), `sessionStorage`-persisted rescue history, and query format tips
-  - **Center Chatbot Workspace:** Conversational Hinglish/English assistant, real-time step execution indicator, structured **Synchronized Trip Recovery Receipt** with one-click copy for new PNRs / hotel codes / DGCA claim IDs, full itinerary clipboard export, expandable alternate flight options comparison table, and retry/health-check controls
-  - **Right Telemetry Drawer:** Collapsible **Live Method Chain** inspector displaying per-step execution status, millisecond latency, argument previews, human-readable summaries, and raw JSON payloads
-- **Dual Transport Switcher:** Toggle live between **Graftcode WebSocket** (`ws://localhost/ws` via `@graft/pypi-trip-rescue-service`) and **Streamable HTTP MCP** (`POST http://localhost:80/mcp`), plus one-click access to **Graftcode Vision** (`http://localhost:80/GV`).
+  - **Dynamic MCP Agent (`Claude Opus 5.5` + Zero-Key Fallback):** Discovers live MCP tool schemas via `tools/list` (`POST http://localhost:80/mcp`). When an Anthropic API key is entered in the top bar (held only in browser `sessionStorage`), **Claude Opus 5.5** (`claude-opus-5-5`) dynamically selects and invokes only the tools needed for each query (`1` tool for status-only checks, `2` tools for option comparison, or all `4` tools for a full rescue). Without an API key, the built-in **Dynamic MCP Planner** handles intent-based tool selection automatically.
+  - **Left Sidebar:** Full trip rescues, dynamic tool-selection examples (`Status check only`, `Compare options only`), and `sessionStorage`-persisted rescue history.
+  - **Center Chatbot Workspace:** Conversational Hinglish/English assistant, live execution status, structured **Synchronized Trip Recovery Receipt** with one-click copy for PNRs / hotel codes / DGCA claim IDs, summary clipboard export, expandable alternate flight comparison table, and retry/fallback controls.
+  - **Right Telemetry Drawer:** Collapsible **Live Method Chain** inspector displaying discovered MCP tools (`tools/list`), per-step latency (`ms`), arguments, summaries, and raw JSON payloads.
+- **Dual Transport Switcher:** Toggle live between **Streamable HTTP MCP** (`POST http://localhost:80/mcp`) and **Graftcode WebSocket** (`ws://localhost/ws` via `@graft/pypi-trip-rescue-service`), plus one-click access to **Graftcode Vision** (`http://localhost:80/GV`).
 
 ---
 
@@ -28,10 +29,10 @@ TripRescue AI separates its **public product landing page** from its **dedicated
 
 Defined as a stateless static-method facade in [`trip-rescue-backend/trip_rescue.py`](trip-rescue-backend/trip_rescue.py) and exposed automatically by Graftcode Gateway (`gg`):
 
-| Step | Method | Purpose |
+| Tool | Method | Purpose |
 | :--- | :--- | :--- |
 | `01` | `check_flight_status(flight_query)` | Matches Hinglish/English queries, PNRs, or flight codes to live disruption status and linked hotel reservation |
-| `02` | `find_alternate_flights(origin_code, destination_code, original_flight, auto_book)` | Evaluates alternate carrier options, prioritizes protected-waiver `INR 0` fare difference seats, and returns a new PNR |
+| `02` | `find_alternate_flights(origin_code, destination_code, original_flight, auto_book)` | Evaluates alternate carrier options, prioritizes protected-waiver `INR 0` fare difference seats, and optionally confirms a new PNR |
 | `03` | `update_hotel_checkin(hotel_booking_id, new_checkin_time, reason)` | Shifts the hotel check-in window to arrival `+45 min` and issues a late-fee waiver confirmation code (`LCI-*`) |
 | `04` | `file_delay_claim(pnr, disrupted_flight, claim_type, reason)` | Files a priority DGCA cancellation (`INR 7,500`) or delay (`INR 4,000`) compensation + meal voucher claim (`CLM-TR-*`) |
 
@@ -39,7 +40,7 @@ Defined as a stateless static-method facade in [`trip-rescue-backend/trip_rescue
 
 ## Built-In Test Scenarios
 
-Try any of these queries in Hinglish, English, by PNR, or by flight number:
+Try full-rescue or targeted single/two-tool prompts:
 
 | Corridor | Disrupted Flight | PNR | Status | Auto-Rebooking | Linked Hotel | DGCA Claim |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -48,10 +49,10 @@ Try any of these queries in Hinglish, English, by PNR, or by flight number:
 | `HYD → CCU` | Air India Express `UK-877` | `HYD501` | `CANCELLED` | `6E-609` (`21:20`, `INR 0` diff) | ITC Royal Bengal (`HTL-CCU-3309`) | `INR 7,500` |
 
 Example prompts:
-- `"Meri Delhi se Bangalore wali flight cancel ho gayi, sab manage kar do"`
-- `"Mumbai se Goa wali flight delay ho gayi, hotel aur claim manage karo"`
-- `"Hyderabad se Kolkata flight cancel — rebook + hotel + claim"`
-- `"DEL882"` or `"6E-419"`
+- **Full rescue (4 tools):** `"Meri Delhi se Bangalore wali flight cancel ho gayi, sab manage kar do"`
+- **Status check only (1 tool):** `"Check status of flight AI-505"`
+- **Compare options only (2 tools, `auto_book=false`):** `"Compare alternate flight options from DEL to BLR without booking"`
+- **Delay rescue (4 tools):** `"Mumbai se Goa wali flight delay ho gayi, hotel aur claim manage karo"`
 
 ---
 
@@ -71,14 +72,16 @@ Example prompts:
 │   │   ├── components/
 │   │   │   └── FlightArcVisual.tsx
 │   │   ├── data/routes.ts
-│   │   ├── graft/client.ts       # Graft WS + Streamable HTTP MCP orchestration client
+│   │   ├── graft/
+│   │   │   ├── client.ts         # Graft WS + Streamable HTTP MCP client (tools/list + tools/call)
+│   │   │   └── agent.ts          # Claude Opus 5.5 MCP loop + zero-key Dynamic MCP Planner fallback
 │   │   ├── App.tsx               # Client-side router (/ <-> /app)
 │   │   └── index.css
 │   ├── scripts/smoke.mjs         # Node smoke script verifying the 4-step Graft WS chain
-│   ├── .env.example
+│   ├── .env.example              # Optional VITE_GRAFT_WS_URL / VITE_GRAFT_MCP_URL overrides
 │   ├── package.json
 │   └── vite.config.ts
-├── js-ai-backend/                # Sample Node.js EnergyPriceCalculator Graftcode service
+├── .env.example                  # Optional GC_PROJECT_KEY for stable Graftcode GUIDs
 ├── .cursor/mcp.json              # Cursor MCP server config (http://localhost:80/mcp)
 ├── claude_desktop_config.json    # Claude Desktop MCP bridge config (mcp-remote)
 └── README.md
@@ -88,13 +91,28 @@ Example prompts:
 
 ## Quick Start
 
-### 1. Start the Backend Gateway (`:80`)
+### 1. Optional: Configure `GC_PROJECT_KEY`
+
+To keep stable Graftcode package GUIDs across container restarts, copy the root [`.env.example`](.env.example) to `.env` and paste your key from [portal.graftcode.com](https://portal.graftcode.com):
+
+```env
+GC_PROJECT_KEY=your_real_project_key_here
+```
+
+*(If `GC_PROJECT_KEY` is omitted or left blank, the container starts cleanly with an ephemeral registry GUID.)*
+
+### 2. Start the Backend Gateway (`:80`)
 
 **Option A — Docker (recommended)**
 ```bash
 cd trip-rescue-backend
 docker build -t trip-rescue-backend .
+
+# Without .env (ephemeral GUID)
 docker run -d --name trip_rescue_demo -p 80:80 trip-rescue-backend
+
+# Or with root .env containing GC_PROJECT_KEY
+docker run -d --name trip_rescue_demo --env-file ../.env -p 80:80 trip-rescue-backend
 ```
 
 Verify the gateway is ready:
@@ -113,7 +131,7 @@ gg --modules ./ --corsAllowedOrigins=*
 
 > **Note:** If you modify `TripRescueService` method signatures, fetch the updated npm install command from `http://localhost:80/npm` and reinstall `@graft/pypi-trip-rescue-service` inside `trip-rescue-ui/`.
 
-### 2. Start the Frontend (`trip-rescue-ui`)
+### 3. Start the Frontend (`trip-rescue-ui`)
 
 ```bash
 cd trip-rescue-ui
@@ -126,13 +144,9 @@ Open:
 - **Landing Page:** `http://localhost:5173/`
 - **Recovery Desk Chatbot App:** `http://localhost:5173/app`
 
-Optional environment overrides (copy `trip-rescue-ui/.env.example` to `.env` if hosting the gateway on a custom host/port):
-```env
-VITE_GRAFT_WS_URL=ws://localhost/ws
-VITE_GRAFT_MCP_URL=http://localhost:80/mcp
-```
+Optional: Click **MCP Planner (Auto)** in the Recovery Desk top bar to paste an Anthropic API key into tab `sessionStorage` and switch to **Claude Opus 5.5** (`claude-opus-5-5`) tool calling, or leave it blank to run the built-in zero-key Dynamic MCP Planner.
 
-### 3. Build & Smoke Check
+### 4. Build & Smoke Check
 
 ```bash
 # Type-check and build production assets
@@ -156,4 +170,5 @@ With the backend gateway running on port `80`:
 ## Tech Stack
 
 - **Backend:** Python 3.13, Graftcode Gateway (`gg`), Streamable HTTP MCP, WebSocket RPC
+- **AI / Agent Layer:** `@anthropic-ai/sdk` (`claude-opus-5-5` with adaptive thinking & dynamic MCP `tools/list` discovery) + zero-key Dynamic MCP Intent Planner fallback
 - **Frontend:** React 19, TypeScript 5.8, Vite 6, Framer Motion, Lucide Icons, `@graft/pypi-trip-rescue-service`

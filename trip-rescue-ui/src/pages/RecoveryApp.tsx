@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import {
   Activity,
   ArrowLeft,
+  Bot,
   Building2,
   Check,
   CheckCircle2,
@@ -10,6 +11,7 @@ import {
   Copy,
   ExternalLink,
   History,
+  KeyRound,
   Menu,
   PanelRightClose,
   PanelRightOpen,
@@ -25,10 +27,13 @@ import {
 import {
   checkGatewayHealth,
   RecoveryBundle,
-  runTripRescueChain,
   TraceStep,
   TransportMode,
 } from "../graft/client";
+import {
+  OrchestratorKind,
+  runDynamicTripRescue,
+} from "../graft/agent";
 import { ROUTE_PREVIEWS } from "../data/routes";
 
 interface ChatMessage {
@@ -37,6 +42,8 @@ interface ChatMessage {
   text: string;
   timestamp: string;
   recovery?: RecoveryBundle;
+  orchestrator?: OrchestratorKind;
+  toolsUsedCount?: number;
   isError?: boolean;
   retryQuery?: string;
 }
@@ -59,30 +66,43 @@ interface RecoveryAppProps {
   onNavigateLanding: () => void;
 }
 
+const ANTHROPIC_KEY_STORAGE = "triprescue_anthropic_api_key";
+
 const INITIAL_TRACE: TraceStep[] = [
   {
     id: "step-1",
     methodName: "check_flight_status",
-    argsPreview: "Awaiting disruption query...",
+    argsPreview: "Available MCP tool · invoked on demand",
     status: "pending",
   },
   {
     id: "step-2",
     methodName: "find_alternate_flights",
-    argsPreview: "Awaiting disrupted origin & destination...",
+    argsPreview: "Available MCP tool · invoked for alternates or rebooking",
     status: "pending",
   },
   {
     id: "step-3",
     methodName: "update_hotel_checkin",
-    argsPreview: "Awaiting alternate arrival timestamp...",
+    argsPreview: "Available MCP tool · invoked for hotel late check-in",
     status: "pending",
   },
   {
     id: "step-4",
     methodName: "file_delay_claim",
-    argsPreview: "Awaiting PNR & claim classification...",
+    argsPreview: "Available MCP tool · invoked for DGCA claims",
     status: "pending",
+  },
+];
+
+const DYNAMIC_PROMPT_EXAMPLES = [
+  {
+    label: "Status check only (1 tool)",
+    prompt: "Check status of flight AI-505",
+  },
+  {
+    label: "Compare options only (2 tools)",
+    prompt: "Compare alternate flight options from DEL to BLR without booking",
   },
 ];
 
@@ -90,7 +110,7 @@ const WELCOME_MESSAGE: ChatMessage = {
   id: "welcome",
   role: "assistant",
   timestamp: "Ready",
-  text: "Namaste! Apni delayed ya cancelled flight batao (Hinglish, English, flight number, ya PNR jaise DEL882), aur main 4 Graftcode backend methods chain karke nayi flight, hotel late check-in, aur DGCA claim submit kar dunga.",
+  text: "Namaste! Apni delayed ya cancelled flight batao (Hinglish, English, PNR jaise DEL882, ya sirf status puchho). Main prompt ke hisaab se dynamically Graftcode MCP tools choose karke flight, hotel late check-in, aur DGCA claim resolve karunga.",
 };
 
 function formatTimeShort(iso: string): string {
@@ -102,30 +122,14 @@ function nowLabel(): string {
   return new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 }
 
-function buildHinglishSummary(bundle: RecoveryBundle): string {
-  const { flightStatus, alternateFlight, hotelCheckin, delayClaim } = bundle;
-  return [
-    `Sab manage ho gaya! Aapki ${flightStatus.airline} ${flightStatus.flight_number} (${flightStatus.origin_code} → ${flightStatus.destination_code}, PNR ${flightStatus.pnr}) ${flightStatus.status} thi.`,
-    alternateFlight
-      ? `Nayi flight ${alternateFlight.booked_airline} ${alternateFlight.booked_flight_number} (PNR ${alternateFlight.new_pnr}, Seat ${alternateFlight.seat_number}) confirm ho gayi hai — departure ${formatTimeShort(alternateFlight.departure_time)}, fare difference INR ${alternateFlight.fare_difference_inr}.`
-      : "",
-    hotelCheckin
-      ? `${hotelCheckin.hotel_name} check-in ${formatTimeShort(hotelCheckin.updated_checkin)} par shift ho gaya (${hotelCheckin.confirmation_code}, late fee waived).`
-      : "",
-    delayClaim
-      ? `DGCA claim ${delayClaim.claim_id} file ho gaya — INR ${delayClaim.eligible_amount_inr} (${delayClaim.payout_method}).`
-      : "",
-  ]
-    .filter(Boolean)
-    .join(" ");
-}
-
 function formatBundleClipboardText(bundle: RecoveryBundle): string {
-  const lines = [
-    `TripRescue AI — Recovery Summary`,
-    `Disrupted Flight: ${bundle.flightStatus.airline} ${bundle.flightStatus.flight_number} (${bundle.flightStatus.origin_code} -> ${bundle.flightStatus.destination_code}, PNR ${bundle.flightStatus.pnr}) [${bundle.flightStatus.status}]`,
-  ];
-  if (bundle.alternateFlight) {
+  const lines = ["TripRescue AI — Recovery Summary"];
+  if (bundle.flightStatus) {
+    lines.push(
+      `Flight: ${bundle.flightStatus.airline} ${bundle.flightStatus.flight_number} (${bundle.flightStatus.origin_code} -> ${bundle.flightStatus.destination_code}, PNR ${bundle.flightStatus.pnr}) [${bundle.flightStatus.status}]`
+    );
+  }
+  if (bundle.alternateFlight?.booked_flight_number) {
     lines.push(
       `Rebooked Flight: ${bundle.alternateFlight.booked_airline} ${bundle.alternateFlight.booked_flight_number} | PNR ${bundle.alternateFlight.new_pnr} | Dep ${formatTimeShort(bundle.alternateFlight.departure_time)} | ${bundle.alternateFlight.seat_number} | Fare Diff INR ${bundle.alternateFlight.fare_difference_inr}`
     );
@@ -151,11 +155,17 @@ export function RecoveryApp({
   onNavigateLanding,
 }: RecoveryAppProps) {
   const [composerInput, setComposerInput] = useState("");
-  const [mode, setMode] = useState<TransportMode>("graft-ws");
+  const [mode, setMode] = useState<TransportMode>("mcp-http");
   const [busy, setBusy] = useState(false);
   const [checkingHealth, setCheckingHealth] = useState(false);
   const [messages, setMessages] = useState<ChatMessage[]>([WELCOME_MESSAGE]);
   const [trace, setTrace] = useState<TraceStep[]>(INITIAL_TRACE);
+  const [discoveredTools, setDiscoveredTools] = useState<string[]>([
+    "check_flight_status",
+    "find_alternate_flights",
+    "update_hotel_checkin",
+    "file_delay_claim",
+  ]);
   const [expandedJson, setExpandedJson] = useState<Record<string, boolean>>({});
   const [expandedOptions, setExpandedOptions] = useState<Record<string, boolean>>({});
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -163,6 +173,15 @@ export function RecoveryApp({
     typeof window !== "undefined" ? window.innerWidth >= 1120 : true
   );
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+  const [showKeyModal, setShowKeyModal] = useState(false);
+  const [anthropicKey, setAnthropicKey] = useState<string>(() => {
+    try {
+      return sessionStorage.getItem(ANTHROPIC_KEY_STORAGE) ?? "";
+    } catch {
+      return "";
+    }
+  });
+  const [keyDraft, setKeyDraft] = useState<string>(anthropicKey);
   const [history, setHistory] = useState<RescueSessionRecord[]>(() => {
     try {
       const saved = sessionStorage.getItem("triprescue_session_history");
@@ -188,6 +207,7 @@ export function RecoveryApp({
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         setMobileSidebarOpen(false);
+        setShowKeyModal(false);
       }
     };
     window.addEventListener("keydown", onKeyDown);
@@ -205,6 +225,33 @@ export function RecoveryApp({
     setCheckingHealth(false);
   }
 
+  function saveAnthropicKey(e: FormEvent) {
+    e.preventDefault();
+    const cleaned = keyDraft.trim();
+    setAnthropicKey(cleaned);
+    try {
+      if (cleaned) {
+        sessionStorage.setItem(ANTHROPIC_KEY_STORAGE, cleaned);
+      } else {
+        sessionStorage.removeItem(ANTHROPIC_KEY_STORAGE);
+      }
+    } catch {
+      // Ignore sessionStorage failures.
+    }
+    setShowKeyModal(false);
+  }
+
+  function clearAnthropicKey() {
+    setKeyDraft("");
+    setAnthropicKey("");
+    try {
+      sessionStorage.removeItem(ANTHROPIC_KEY_STORAGE);
+    } catch {
+      // Ignore sessionStorage failures.
+    }
+    setShowKeyModal(false);
+  }
+
   async function copyText(key: string, value: string) {
     try {
       await navigator.clipboard.writeText(value);
@@ -217,7 +264,7 @@ export function RecoveryApp({
     }
   }
 
-  async function executePrompt(rawText: string) {
+  async function executePrompt(rawText: string, forceFallback = false) {
     const trimmed = rawText.trim();
     if (!trimmed || busy) return;
 
@@ -234,40 +281,58 @@ export function RecoveryApp({
     setMessages((prev) => [...prev, userMsg]);
 
     try {
-      const bundle = await runTripRescueChain(trimmed, mode, setTrace);
+      const result = await runDynamicTripRescue(
+        trimmed,
+        mode,
+        forceFallback ? null : anthropicKey,
+        setTrace
+      );
       onGatewayStatusChange(true);
+      setDiscoveredTools(result.discoveredTools);
 
       const assistantMsg: ChatMessage = {
         id: `a-${Date.now()}`,
         role: "assistant",
-        text: buildHinglishSummary(bundle),
+        text: result.assistantText,
         timestamp: nowLabel(),
-        recovery: bundle,
+        recovery: result.bundle,
+        orchestrator: result.orchestrator,
+        toolsUsedCount: result.steps.length,
       };
       setMessages((prev) => [...prev, assistantMsg]);
 
-      setHistory((prev) => [
-        {
-          id: `hist-${Date.now()}`,
-          query: trimmed,
-          routeLabel: `${bundle.flightStatus.origin_code} → ${bundle.flightStatus.destination_code} · ${bundle.flightStatus.flight_number}`,
-          newPnr: bundle.alternateFlight?.new_pnr ?? bundle.flightStatus.pnr,
-          claimId: bundle.delayClaim?.claim_id ?? "",
-          timestamp: nowLabel(),
-          bundle,
-        },
-        ...prev.slice(0, 9),
-      ]);
+      if (result.bundle?.flightStatus) {
+        const fs = result.bundle.flightStatus;
+        setHistory((prev) => [
+          {
+            id: `hist-${Date.now()}`,
+            query: trimmed,
+            routeLabel: `${fs.origin_code} → ${fs.destination_code} · ${fs.flight_number}`,
+            newPnr: result.bundle?.alternateFlight?.new_pnr || fs.pnr,
+            claimId: result.bundle?.delayClaim?.claim_id ?? "",
+            timestamp: nowLabel(),
+            bundle: result.bundle!,
+          },
+          ...prev.slice(0, 9),
+        ]);
+      }
     } catch (err) {
-      onGatewayStatusChange(false);
       const detail = err instanceof Error ? err.message : String(err);
+      const isAnthropicAuthOrApi =
+        detail.includes("Anthropic") || detail.includes("Claude");
+      if (!isAnthropicAuthOrApi) {
+        onGatewayStatusChange(false);
+      }
+
       setMessages((prev) => [
         ...prev,
         {
           id: `e-${Date.now()}`,
           role: "assistant",
           timestamp: nowLabel(),
-          text: `Backend se connect nahi ho paya (${detail}). Verify karo ki trip_rescue_demo service port 80 par chal rahi hai.`,
+          text: isAnthropicAuthOrApi
+            ? detail
+            : `Backend se connect nahi ho paya (${detail}). Verify karo ki trip_rescue_demo service port 80 par chal rahi hai.`,
           isError: true,
           retryQuery: trimmed,
         },
@@ -314,7 +379,7 @@ export function RecoveryApp({
       {
         id: `a-hist-${item.id}`,
         role: "assistant",
-        text: buildHinglishSummary(item.bundle),
+        text: formatBundleClipboardText(item.bundle).replace(/\n/g, " · "),
         timestamp: item.timestamp,
         recovery: item.bundle,
       },
@@ -325,11 +390,14 @@ export function RecoveryApp({
   const activeStep = trace.find((s) => s.status === "running");
   const runningIndex = trace.findIndex((s) => s.status === "running");
   const railRatio =
-    runningIndex >= 0
-      ? (runningIndex + 0.5) / trace.length
-      : completedCount / trace.length;
+    trace.length === 0
+      ? 0
+      : runningIndex >= 0
+        ? (runningIndex + 0.5) / trace.length
+        : completedCount / trace.length;
 
   const hasUserMessages = messages.some((m) => m.role === "user");
+  const hasClaudeKey = Boolean(anthropicKey.trim());
 
   return (
     <div className="app-shell">
@@ -377,22 +445,68 @@ export function RecoveryApp({
             <span>New Rescue</span>
           </button>
 
-          <div className="transport-switch" role="group" aria-label="Backend transport">
+          <div className="key-popover-anchor">
             <button
               type="button"
-              className={`transport-btn ${mode === "graft-ws" ? "active" : ""}`}
-              onClick={() => setMode("graft-ws")}
-              disabled={busy}
+              className={`agent-mode-btn ${hasClaudeKey ? "claude-active" : ""}`}
+              onClick={() => {
+                setKeyDraft(anthropicKey);
+                setShowKeyModal((v) => !v);
+              }}
+              title="Configure optional Anthropic API key for Claude Opus 5.5"
             >
-              {mode === "graft-ws" && (
-                <motion.span
-                  layoutId="app-transport-pill"
-                  className="transport-pill-bg"
-                  transition={{ type: "spring", stiffness: 420, damping: 30 }}
-                />
-              )}
-              Graft WS
+              <Bot size={14} />
+              <span>
+                {hasClaudeKey ? "Claude Opus 5.5" : "MCP Planner (Auto)"}
+              </span>
+              <KeyRound size={12} />
             </button>
+
+            {showKeyModal && (
+              <div className="key-popover" role="dialog" aria-label="Anthropic API key configuration">
+                <div className="key-popover-head">
+                  <span>Claude Opus 5.5 MCP Agent</span>
+                  <button
+                    type="button"
+                    className="icon-close-btn"
+                    onClick={() => setShowKeyModal(false)}
+                    aria-label="Close key settings"
+                  >
+                    <X size={14} />
+                  </button>
+                </div>
+                <p className="key-popover-copy">
+                  Paste an Anthropic API key to let <strong>Claude Opus 5.5</strong> dynamically select MCP tools. Stored only in this tab’s <code>sessionStorage</code>. Without a key, the built-in zero-key Dynamic MCP Planner runs automatically.
+                </p>
+                <form onSubmit={saveAnthropicKey} className="key-popover-form">
+                  <input
+                    type="password"
+                    className="key-popover-input"
+                    value={keyDraft}
+                    onChange={(e) => setKeyDraft(e.target.value)}
+                    placeholder="sk-ant-..."
+                    autoComplete="off"
+                  />
+                  <div className="key-popover-actions">
+                    <button type="submit" className="key-save-btn">
+                      Save key
+                    </button>
+                    {hasClaudeKey && (
+                      <button
+                        type="button"
+                        className="key-clear-btn"
+                        onClick={clearAnthropicKey}
+                      >
+                        Clear (Use fallback)
+                      </button>
+                    )}
+                  </div>
+                </form>
+              </div>
+            )}
+          </div>
+
+          <div className="transport-switch" role="group" aria-label="Backend transport">
             <button
               type="button"
               className={`transport-btn ${mode === "mcp-http" ? "active" : ""}`}
@@ -407,6 +521,21 @@ export function RecoveryApp({
                 />
               )}
               MCP HTTP
+            </button>
+            <button
+              type="button"
+              className={`transport-btn ${mode === "graft-ws" ? "active" : ""}`}
+              onClick={() => setMode("graft-ws")}
+              disabled={busy}
+            >
+              {mode === "graft-ws" && (
+                <motion.span
+                  layoutId="app-transport-pill"
+                  className="transport-pill-bg"
+                  transition={{ type: "spring", stiffness: 420, damping: 30 }}
+                />
+              )}
+              Graft WS
             </button>
           </div>
 
@@ -471,7 +600,7 @@ export function RecoveryApp({
           </div>
 
           <div className="sidebar-section">
-            <div className="sidebar-section-title">Quick-launch disruptions</div>
+            <div className="sidebar-section-title">Full trip rescues</div>
             <div className="sidebar-scenarios">
               {ROUTE_PREVIEWS.map((route) => (
                 <button
@@ -502,13 +631,31 @@ export function RecoveryApp({
           </div>
 
           <div className="sidebar-section">
+            <div className="sidebar-section-title">Dynamic tool selection</div>
+            <div className="sidebar-scenarios">
+              {DYNAMIC_PROMPT_EXAMPLES.map((ex) => (
+                <button
+                  key={ex.label}
+                  type="button"
+                  className="sidebar-scenario-btn"
+                  disabled={busy}
+                  onClick={() => void executePrompt(ex.prompt)}
+                >
+                  <div className="sidebar-scenario-top">{ex.label}</div>
+                  <div className="sidebar-scenario-sub">“{ex.prompt}”</div>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="sidebar-section">
             <div className="sidebar-section-title">
               <History size={13} />
               <span>Session rescues ({history.length})</span>
             </div>
             {history.length === 0 ? (
               <p className="sidebar-empty-note">
-                Completed trip recoveries from this session appear here for instant review.
+                Completed recoveries from this session appear here for instant review.
               </p>
             ) : (
               <div className="sidebar-history-list">
@@ -521,29 +668,12 @@ export function RecoveryApp({
                   >
                     <div className="history-route mono">{item.routeLabel}</div>
                     <div className="history-meta">
-                      New PNR <span className="mono">{item.newPnr}</span> · {item.timestamp}
+                      PNR <span className="mono">{item.newPnr}</span> · {item.timestamp}
                     </div>
                   </button>
                 ))}
               </div>
             )}
-          </div>
-
-          <div className="sidebar-section sidebar-tips">
-            <div className="sidebar-section-title">What you can type</div>
-            <ul className="sidebar-tips-list">
-              <li>
-                Hinglish: <em>“Meri Delhi se Bangalore wali flight cancel ho gayi”</em>
-              </li>
-              <li>
-                PNR lookup: <span className="mono">DEL882</span>,{" "}
-                <span className="mono">BOM314</span>, <span className="mono">HYD501</span>
-              </li>
-              <li>
-                Flight code: <span className="mono">AI-505</span>,{" "}
-                <span className="mono">6E-419</span>, <span className="mono">UK-877</span>
-              </li>
-            </ul>
           </div>
         </aside>
 
@@ -564,17 +694,21 @@ export function RecoveryApp({
                   <div className="onboarding-head">
                     <span className="onboarding-badge">
                       <Sparkles size={14} />
-                      Autonomous 4-Tool Concierge
+                      {hasClaudeKey
+                        ? "Claude Opus 5.5 · Live MCP Tool Agent"
+                        : "Dynamic MCP Agent (Zero-Key Auto Fallback)"}
                     </span>
                     <span className="mono onboarding-endpoint">
-                      {mode === "graft-ws" ? "ws://localhost/ws" : "POST http://localhost:80/mcp"}
+                      {mode === "mcp-http" ? "POST http://localhost:80/mcp" : "ws://localhost/ws"}
                     </span>
                   </div>
                   <h1 className="onboarding-title">
-                    Describe a disrupted flight to rescue the entire trip
+                    Ask for flight status, compare alternates, or rescue the entire trip
                   </h1>
                   <p className="onboarding-copy">
-                    One message checks flight status, secures an alternate seat, updates linked hotel check-in (+45 min buffer with fee waiver), and submits the DGCA compensation claim.
+                    {hasClaudeKey
+                      ? "Claude Opus 5.5 inspects live tools discovered from Graftcode /mcp and invokes only what your question requires."
+                      : "Discovers tools from Graftcode /mcp and dynamically chooses 1, 2, or all 4 tools based on your query — or add an Anthropic key in the top bar for Claude Opus 5.5."}
                   </p>
                   <div className="onboarding-starters">
                     {ROUTE_PREVIEWS.map((route) => (
@@ -609,9 +743,21 @@ export function RecoveryApp({
                   >
                     <div className={`message-bubble ${msg.role} ${msg.isError ? "error" : ""}`}>
                       <div className="message-meta-row">
-                        <span className="message-sender">
-                          {msg.role === "user" ? "Traveller" : "TripRescue AI"}
-                        </span>
+                        <div className="message-sender-group">
+                          <span className="message-sender">
+                            {msg.role === "user" ? "Traveller" : "TripRescue AI"}
+                          </span>
+                          {msg.orchestrator && (
+                            <span className="orchestrator-pill mono">
+                              {msg.orchestrator === "claude-opus-5-5"
+                                ? "Claude Opus 5.5"
+                                : "Dynamic MCP"}
+                              {typeof msg.toolsUsedCount === "number"
+                                ? ` · ${msg.toolsUsedCount} tool${msg.toolsUsedCount === 1 ? "" : "s"}`
+                                : ""}
+                            </span>
+                          )}
+                        </div>
                         <span className="message-time mono">{msg.timestamp}</span>
                       </div>
 
@@ -628,6 +774,16 @@ export function RecoveryApp({
                             <RotateCcw size={13} />
                             <span>Retry request</span>
                           </button>
+                          {hasClaudeKey && (
+                            <button
+                              type="button"
+                              className="recheck-btn"
+                              disabled={busy}
+                              onClick={() => void executePrompt(msg.retryQuery!, true)}
+                            >
+                              Run via zero-key MCP fallback
+                            </button>
+                          )}
                           <button
                             type="button"
                             className="recheck-btn"
@@ -638,7 +794,7 @@ export function RecoveryApp({
                         </div>
                       )}
 
-                      {msg.recovery && (
+                      {msg.recovery && msg.recovery.flightStatus && (
                         <div className="recovery-bundle">
                           <div className="bundle-header">
                             <div className="bundle-title-group">
@@ -647,9 +803,9 @@ export function RecoveryApp({
                               </span>
                               <span className="bundle-sub">
                                 Passenger: {msg.recovery.flightStatus.passenger_name} ·{" "}
-                                {msg.recovery.transportMode === "graft-ws"
-                                  ? "Executed via Graft WS"
-                                  : "Executed via MCP HTTP"}
+                                {msg.recovery.transportMode === "mcp-http"
+                                  ? "Executed via MCP HTTP"
+                                  : "Executed via Graft WS"}
                               </span>
                             </div>
 
@@ -671,18 +827,18 @@ export function RecoveryApp({
                               ) : (
                                 <>
                                   <Copy size={13} />
-                                  <span>Copy itinerary</span>
+                                  <span>Copy summary</span>
                                 </>
                               )}
                             </button>
                           </div>
 
                           <div className="bundle-grid">
-                            {/* Disrupted Flight */}
+                            {/* Flight Status */}
                             <div className="bundle-cell">
                               <div className="cell-label">
                                 <Plane size={13} />
-                                <span>Disrupted Flight</span>
+                                <span>Flight Status</span>
                               </div>
                               <div className="cell-main">
                                 {msg.recovery.flightStatus.airline}{" "}
@@ -703,49 +859,78 @@ export function RecoveryApp({
                               </div>
                             </div>
 
-                            {/* Alternate Flight */}
+                            {/* Alternate Flight (Booked or Options-only) */}
                             {msg.recovery.alternateFlight && (
                               <div className="bundle-cell">
                                 <div className="cell-label">
                                   <CheckCircle2 size={13} />
-                                  <span>Confirmed Rebooking</span>
-                                </div>
-                                <div className="cell-main">
-                                  {msg.recovery.alternateFlight.booked_airline}{" "}
-                                  <span className="mono">
-                                    {msg.recovery.alternateFlight.booked_flight_number}
+                                  <span>
+                                    {msg.recovery.alternateFlight.booked_flight_number
+                                      ? "Confirmed Rebooking"
+                                      : "Alternate Options Found"}
                                   </span>
                                 </div>
-                                <div className="cell-sub">
-                                  <button
-                                    type="button"
-                                    className="inline-copy-pill mono"
-                                    onClick={() =>
-                                      void copyText(
-                                        `pnr-${msg.id}`,
-                                        msg.recovery!.alternateFlight!.new_pnr
-                                      )
-                                    }
-                                    title="Copy new PNR"
-                                  >
-                                    {msg.recovery.alternateFlight.new_pnr}
-                                    {copiedId === `pnr-${msg.id}` ? (
-                                      <Check size={11} />
-                                    ) : (
-                                      <Copy size={11} />
-                                    )}
-                                  </button>{" "}
-                                  · Dep{" "}
-                                  <span className="mono">
-                                    {formatTimeShort(
-                                      msg.recovery.alternateFlight.departure_time
-                                    )}
-                                  </span>
-                                </div>
-                                <div className="cell-note">
-                                  {msg.recovery.alternateFlight.seat_number} · Fare diff INR{" "}
-                                  {msg.recovery.alternateFlight.fare_difference_inr}
-                                </div>
+                                {msg.recovery.alternateFlight.booked_flight_number ? (
+                                  <>
+                                    <div className="cell-main">
+                                      {msg.recovery.alternateFlight.booked_airline}{" "}
+                                      <span className="mono">
+                                        {msg.recovery.alternateFlight.booked_flight_number}
+                                      </span>
+                                    </div>
+                                    <div className="cell-sub">
+                                      <button
+                                        type="button"
+                                        className="inline-copy-pill mono"
+                                        onClick={() =>
+                                          void copyText(
+                                            `pnr-${msg.id}`,
+                                            msg.recovery!.alternateFlight!.new_pnr
+                                          )
+                                        }
+                                        title="Copy new PNR"
+                                      >
+                                        {msg.recovery.alternateFlight.new_pnr}
+                                        {copiedId === `pnr-${msg.id}` ? (
+                                          <Check size={11} />
+                                        ) : (
+                                          <Copy size={11} />
+                                        )}
+                                      </button>{" "}
+                                      · Dep{" "}
+                                      <span className="mono">
+                                        {formatTimeShort(
+                                          msg.recovery.alternateFlight.departure_time
+                                        )}
+                                      </span>
+                                    </div>
+                                    <div className="cell-note">
+                                      {msg.recovery.alternateFlight.seat_number} · Fare diff INR{" "}
+                                      {msg.recovery.alternateFlight.fare_difference_inr}
+                                    </div>
+                                  </>
+                                ) : (
+                                  <>
+                                    <div className="cell-main">
+                                      {msg.recovery.alternateFlight.options.length} available options
+                                    </div>
+                                    <div className="cell-sub">
+                                      Earliest:{" "}
+                                      <span className="mono">
+                                        {msg.recovery.alternateFlight.options[0]?.flight_number}
+                                      </span>{" "}
+                                      at{" "}
+                                      <span className="mono">
+                                        {formatTimeShort(
+                                          msg.recovery.alternateFlight.departure_time
+                                        )}
+                                      </span>
+                                    </div>
+                                    <div className="cell-note">
+                                      Not booked yet (expand comparison table below)
+                                    </div>
+                                  </>
+                                )}
                               </div>
                             )}
 
@@ -836,7 +1021,7 @@ export function RecoveryApp({
 
                           {/* Expandable Alternate Flight Options */}
                           {msg.recovery.alternateFlight &&
-                            msg.recovery.alternateFlight.options.length > 1 && (
+                            msg.recovery.alternateFlight.options.length > 0 && (
                               <div className="bundle-options-drawer">
                                 <button
                                   type="button"
@@ -895,7 +1080,11 @@ export function RecoveryApp({
                                             </td>
                                             <td className="mono">
                                               {opt.fare_difference_inr === 0
-                                                ? "INR 0 (Selected)"
+                                                ? opt.flight_number ===
+                                                  msg.recovery?.alternateFlight
+                                                    ?.booked_flight_number
+                                                  ? "INR 0 (Booked)"
+                                                  : "INR 0 (Waiver)"
                                                 : `+INR ${opt.fare_difference_inr}`}
                                             </td>
                                           </tr>
@@ -919,11 +1108,11 @@ export function RecoveryApp({
                     <div className="running-indicator">
                       <span className="pulse-ring" />
                       <span>
-                        Executing{" "}
-                        <code className="mono">
-                          {activeStep ? `${activeStep.methodName}()` : "recovery chain"}
-                        </code>
-                        ...
+                        {activeStep
+                          ? `Calling ${activeStep.methodName}()...`
+                          : hasClaudeKey
+                            ? "Claude Opus 5.5 is selecting MCP tools..."
+                            : "Discovering MCP tools and planning..."}
                       </span>
                     </div>
                   </div>
@@ -951,6 +1140,14 @@ export function RecoveryApp({
                   <span>{route.flightNumber}</span>
                 </button>
               ))}
+              <button
+                type="button"
+                className="composer-chip"
+                disabled={busy}
+                onClick={() => void executePrompt("Check status of flight AI-505")}
+              >
+                Status only
+              </button>
             </div>
 
             <form className="composer-form" onSubmit={handleComposerSubmit}>
@@ -960,7 +1157,7 @@ export function RecoveryApp({
                 className="composer-input"
                 value={composerInput}
                 onChange={(e) => setComposerInput(e.target.value)}
-                placeholder="Describe your disrupted flight in Hinglish or English (e.g. DEL882, AI-505, Mumbai se Goa delay)..."
+                placeholder="Ask flight status, compare alternates, or rescue a whole trip in Hinglish/English..."
                 disabled={busy}
                 aria-label="Message TripRescue AI"
               />
@@ -970,7 +1167,7 @@ export function RecoveryApp({
                 disabled={busy || !composerInput.trim()}
               >
                 <Send size={14} />
-                <span>{busy ? "Rescuing..." : "Send"}</span>
+                <span>{busy ? "Running..." : "Send"}</span>
               </button>
             </form>
           </div>
@@ -985,7 +1182,16 @@ export function RecoveryApp({
                 <h2>Live Method Chain</h2>
               </div>
               <span className="trace-endpoint mono">
-                {mode === "graft-ws" ? "ws://localhost/ws" : "POST :80/mcp"}
+                {mode === "mcp-http" ? "POST :80/mcp" : "ws://localhost/ws"}
+              </span>
+            </div>
+
+            <div className="mcp-tools-banner">
+              <span className="mcp-tools-label">
+                {mode === "mcp-http" ? "MCP tools/list" : "Graft WS methods"}
+              </span>
+              <span className="mono mcp-tools-count">
+                {discoveredTools.length} tools available
               </span>
             </div>
 
