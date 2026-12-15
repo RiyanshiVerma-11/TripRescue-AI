@@ -14,6 +14,7 @@ import {
   X,
 } from "lucide-react";
 import { FlightArcVisual } from "../components/FlightArcVisual";
+import { GRAFT_VISION_URL } from "../graft/client";
 import {
   COMPARISON_ROWS,
   COVERAGE_HIGHLIGHTS,
@@ -485,7 +486,7 @@ export function LandingPage({ gatewayUp, onOpenApp }: LandingPageProps) {
               Recovery Desk App
             </button>
             <a
-              href="http://localhost:80/GV"
+              href={GRAFT_VISION_URL}
               target="_blank"
               rel="noreferrer"
               className="footer-link-anchor"

@@ -26,6 +26,10 @@ import {
 } from "lucide-react";
 import {
   checkGatewayHealth,
+  GRAFT_GATEWAY_LABEL,
+  GRAFT_MCP_URL,
+  GRAFT_VISION_URL,
+  GRAFT_WS_URL,
   RecoveryBundle,
   TraceStep,
   TransportMode,
@@ -301,7 +305,7 @@ export function RecoveryApp({
       };
       setMessages((prev) => [...prev, assistantMsg]);
 
-      if (result.bundle?.flightStatus) {
+      if (result.bundle?.flightStatus?.found) {
         const fs = result.bundle.flightStatus;
         setHistory((prev) => [
           {
@@ -332,7 +336,7 @@ export function RecoveryApp({
           timestamp: nowLabel(),
           text: isAnthropicAuthOrApi
             ? detail
-            : `Backend se connect nahi ho paya (${detail}). Verify karo ki trip_rescue_demo service port 80 par chal rahi hai.`,
+            : `Backend se connect nahi ho paya (${detail}). Verify karo ki TripRescue backend gateway online hai.`,
           isError: true,
           retryQuery: trimmed,
         },
@@ -430,7 +434,9 @@ export function RecoveryApp({
               <Plane size={14} />
             </span>
             <span className="app-brand-name">Recovery Desk</span>
-            <span className="app-brand-env mono">:80</span>
+            <span className="app-brand-env mono">
+              {GRAFT_GATEWAY_LABEL === "Gateway :80" ? ":80" : "Live"}
+            </span>
           </div>
         </div>
 
@@ -550,17 +556,17 @@ export function RecoveryApp({
               {checkingHealth
                 ? "Checking..."
                 : gatewayUp === null
-                  ? "Checking :80"
+                  ? "Checking..."
                   : gatewayUp
-                    ? "Gateway :80 Online"
-                    : "Gateway :80 Offline"}
+                    ? `${GRAFT_GATEWAY_LABEL} Online`
+                    : `${GRAFT_GATEWAY_LABEL} Offline`}
             </span>
             <RefreshCw size={12} className={checkingHealth ? "spin" : ""} />
           </button>
 
           <a
             className="topbar-vision-link"
-            href="http://localhost:80/GV"
+            href={GRAFT_VISION_URL}
             target="_blank"
             rel="noreferrer"
           >
@@ -699,7 +705,7 @@ export function RecoveryApp({
                         : "Dynamic MCP Agent (Zero-Key Auto Fallback)"}
                     </span>
                     <span className="mono onboarding-endpoint">
-                      {mode === "mcp-http" ? "POST http://localhost:80/mcp" : "ws://localhost/ws"}
+                      {mode === "mcp-http" ? `POST ${GRAFT_MCP_URL}` : GRAFT_WS_URL}
                     </span>
                   </div>
                   <h1 className="onboarding-title">
@@ -789,12 +795,12 @@ export function RecoveryApp({
                             className="recheck-btn"
                             onClick={() => void refreshGatewayHealth()}
                           >
-                            Check Gateway :80
+                            Check {GRAFT_GATEWAY_LABEL}
                           </button>
                         </div>
                       )}
 
-                      {msg.recovery && msg.recovery.flightStatus && (
+                      {msg.recovery && msg.recovery.flightStatus?.found && (
                         <div className="recovery-bundle">
                           <div className="bundle-header">
                             <div className="bundle-title-group">
@@ -1182,7 +1188,7 @@ export function RecoveryApp({
                 <h2>Live Method Chain</h2>
               </div>
               <span className="trace-endpoint mono">
-                {mode === "mcp-http" ? "POST :80/mcp" : "ws://localhost/ws"}
+                {mode === "mcp-http" ? "/mcp (HTTP)" : "/ws (Graft)"}
               </span>
             </div>
 

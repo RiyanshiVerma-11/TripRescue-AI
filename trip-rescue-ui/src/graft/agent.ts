@@ -419,7 +419,7 @@ async function runClaudeMcpLoop(
 
   return {
     assistantText: finalText || buildDynamicSummary(bundle),
-    bundle: bundle.flightStatus ? bundle : undefined,
+    bundle: bundle.flightStatus?.found ? bundle : undefined,
     orchestrator: "claude-opus-5-5",
     discoveredTools,
     steps,
@@ -485,6 +485,19 @@ async function runDynamicIntentPlanner(
     "check_flight_status",
     { flight_query: userQuery }
   );
+
+  if (!flightStatus.found) {
+    const singleStep = steps.slice(0, 1);
+    onTraceUpdate(singleStep.map((s) => ({ ...s })));
+    return {
+      assistantText: flightStatus.summary,
+      bundle: undefined,
+      orchestrator: "dynamic-mcp-planner",
+      discoveredTools,
+      steps: singleStep,
+    };
+  }
+
   bundle.flightStatus = flightStatus;
 
   if (plan.findAlternates) {

@@ -1,0 +1,27 @@
+services:
+  - type: web
+    name: trip-rescue-backend
+    runtime: docker
+    rootDir: trip-rescue-backend
+    plan: free
+    healthCheckPath: /status
+    envVars:
+      - key: GC_PROJECT_KEY
+        sync: false
+
+  - type: web
+    name: trip-rescue-ui
+    runtime: static
+    rootDir: trip-rescue-ui
+    buildCommand: npm ci && npm run build
+    staticPublishPath: dist
+    envVars:
+      - key: VITE_GRAFT_HOST
+        fromService:
+          type: web
+          name: trip-rescue-backend
+          property: host
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html

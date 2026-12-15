@@ -167,6 +167,25 @@ With the backend gateway running on port `80`:
 
 ---
 
+## Deploying to Render (or Render + Vercel)
+
+### Option 1 — One-Click Render Blueprint (`render.yaml`)
+1. Push your fork/repo to GitHub.
+2. In the Render dashboard, select **New → Blueprint** and choose this repository ([`render.yaml`](render.yaml)).
+3. When prompted for `GC_PROJECT_KEY`, paste your Graftcode project key from `portal.graftcode.com` (or leave blank for an ephemeral key).
+4. Render automatically deploys:
+   - `trip-rescue-backend` (Docker Web Service listening on Render's `$PORT`, health check `/status`)
+   - `trip-rescue-ui` (Static Site with `VITE_GRAFT_HOST` wired automatically to the backend hostname and `/* -> /index.html` rewrite for `/app`)
+
+### Option 2 — Frontend on Vercel + Backend on Render
+1. Deploy `trip-rescue-backend` on Render as a Docker Web Service (Root Directory: `trip-rescue-backend`, 1 instance).
+2. Import the repository on Vercel (Root Directory: `trip-rescue-ui`, [`vercel.json`](trip-rescue-ui/vercel.json) handles `/app` rewrites) and set:
+   ```env
+   VITE_GRAFT_HOST=<your-render-service>.onrender.com
+   ```
+
+---
+
 ## Tech Stack
 
 - **Backend:** Python 3.13, Graftcode Gateway (`gg`), Streamable HTTP MCP, WebSocket RPC

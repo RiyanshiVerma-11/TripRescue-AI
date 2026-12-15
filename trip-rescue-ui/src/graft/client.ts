@@ -101,10 +101,22 @@ export interface McpToolDefinition {
   };
 }
 
-const GRAFT_WS_URL =
-  import.meta.env.VITE_GRAFT_WS_URL ?? "ws://localhost/ws";
-const GRAFT_MCP_URL =
-  import.meta.env.VITE_GRAFT_MCP_URL ?? "http://localhost:80/mcp";
+const GRAFT_HOST_ENV = (import.meta.env.VITE_GRAFT_HOST ?? "").trim();
+const NORMALIZED_HOST = GRAFT_HOST_ENV.replace(/^https?:\/\//, "")
+  .replace(/^wss?:\/\//, "")
+  .replace(/\/+$/, "");
+
+export const GRAFT_WS_URL =
+  import.meta.env.VITE_GRAFT_WS_URL ??
+  (NORMALIZED_HOST ? `wss://${NORMALIZED_HOST}/ws` : "ws://localhost/ws");
+
+export const GRAFT_MCP_URL =
+  import.meta.env.VITE_GRAFT_MCP_URL ??
+  (NORMALIZED_HOST ? `https://${NORMALIZED_HOST}/mcp` : "http://localhost:80/mcp");
+
+export const GRAFT_VISION_URL = GRAFT_MCP_URL.replace(/\/mcp$/, "/GV");
+
+export const GRAFT_GATEWAY_LABEL = NORMALIZED_HOST ? "Gateway" : "Gateway :80";
 
 GraftConfig.host = GRAFT_WS_URL;
 GraftConfig.stateless = true;
