@@ -1,0 +1,218 @@
+export interface RoutePreview {
+  id: string;
+  pnr: string;
+  originCode: string;
+  originCity: string;
+  destCode: string;
+  destCity: string;
+  flightNumber: string;
+  airline: string;
+  scheduledWindow: string;
+  statusLabel: string;
+  disruptionReason: string;
+  isCancelled: boolean;
+  rebookFlight: string;
+  rebookAirline: string;
+  rebookDeparture: string;
+  rebookArrival: string;
+  rebookPnr: string;
+  rebookTime: string;
+  hotelName: string;
+  hotelBookingId: string;
+  originalCheckin: string;
+  hotelShift: string;
+  hotelCode: string;
+  claimAmount: string;
+  claimId: string;
+  claimType: string;
+  prompt: string;
+  assistantPreview: string;
+}
+
+export const ROUTE_PREVIEWS: RoutePreview[] = [
+  {
+    id: "del-blr",
+    pnr: "DEL882",
+    originCode: "DEL",
+    originCity: "New Delhi",
+    destCode: "BLR",
+    destCity: "Bengaluru",
+    flightNumber: "AI-505",
+    airline: "Air India",
+    scheduledWindow: "18:30 – 21:15 IST",
+    statusLabel: "CANCELLED",
+    disruptionReason: "Operational crew rotation shortage at DEL Terminal 3",
+    isCancelled: true,
+    rebookFlight: "AI-807 · 20:45",
+    rebookAirline: "Air India",
+    rebookDeparture: "20:45",
+    rebookArrival: "23:30",
+    rebookPnr: "TRDEL807",
+    rebookTime: "Seat 12A · INR 0 diff",
+    hotelName: "The Chancery Pavilion, Bengaluru",
+    hotelBookingId: "HTL-BLR-4920",
+    originalCheckin: "22:00",
+    hotelShift: "Check-in 00:15 (Fee waived)",
+    hotelCode: "LCI-4920",
+    claimAmount: "INR 7,500",
+    claimId: "CLM-TR-8841",
+    claimType: "DGCA Cancellation Compensation",
+    prompt: "Meri Delhi se Bangalore wali flight cancel ho gayi, sab manage kar do",
+    assistantPreview:
+      "Sab manage ho gaya! AI-505 (DEL → BLR) cancel thi. Aapko zero fare difference par AI-807 (20:45) mein Seat 12A mil gayi hai, Chancery Pavilion check-in 00:15 par shift ho gaya, aur INR 7,500 ka DGCA claim file ho gaya.",
+  },
+  {
+    id: "bom-goi",
+    pnr: "BOM314",
+    originCode: "BOM",
+    originCity: "Mumbai",
+    destCode: "GOI",
+    destCity: "Goa",
+    flightNumber: "6E-419",
+    airline: "IndiGo",
+    scheduledWindow: "16:00 – 17:15 IST",
+    statusLabel: "DELAYED 210m",
+    disruptionReason: "Airspace congestion and late incoming aircraft",
+    isCancelled: false,
+    rebookFlight: "AI-663 · 18:10",
+    rebookAirline: "Air India",
+    rebookDeparture: "18:10",
+    rebookArrival: "19:25",
+    rebookPnr: "TRBOM663",
+    rebookTime: "Seat 12A · Protected waiver",
+    hotelName: "Taj Resort & Convention Centre, Goa",
+    hotelBookingId: "HTL-GOI-7715",
+    originalCheckin: "18:00",
+    hotelShift: "Check-in 20:10 (Fee waived)",
+    hotelCode: "LCI-7715",
+    claimAmount: "INR 4,000",
+    claimId: "CLM-TR-8842",
+    claimType: "DGCA Delay Compensation (>3h)",
+    prompt: "Mumbai se Goa wali flight delay ho gayi, hotel aur claim manage karo",
+    assistantPreview:
+      "6E-419 (BOM → GOI) 210 min late thi. Protected waiver ke saath AI-663 (18:10) confirm ho gayi hai, Taj Resort Goa check-in 20:10 par shift ho gaya, aur INR 4,000 ka DGCA delay claim submit kar diya gaya.",
+  },
+  {
+    id: "hyd-ccu",
+    pnr: "HYD501",
+    originCode: "HYD",
+    originCity: "Hyderabad",
+    destCode: "CCU",
+    destCity: "Kolkata",
+    flightNumber: "UK-877",
+    airline: "Air India Express",
+    scheduledWindow: "19:45 – 21:55 IST",
+    statusLabel: "CANCELLED",
+    disruptionReason: "Severe crosswinds and runway maintenance window",
+    isCancelled: true,
+    rebookFlight: "6E-609 · 21:20",
+    rebookAirline: "IndiGo",
+    rebookDeparture: "21:20",
+    rebookArrival: "23:25",
+    rebookPnr: "TRHYD609",
+    rebookTime: "Seat 12A · INR 0 diff",
+    hotelName: "ITC Royal Bengal, Kolkata",
+    hotelBookingId: "HTL-CCU-3309",
+    originalCheckin: "22:45",
+    hotelShift: "Check-in 00:10 (Fee waived)",
+    hotelCode: "LCI-3309",
+    claimAmount: "INR 7,500",
+    claimId: "CLM-TR-8843",
+    claimType: "DGCA Cancellation Compensation",
+    prompt: "Hyderabad se Kolkata flight cancel — rebook + hotel + claim",
+    assistantPreview:
+      "UK-877 (HYD → CCU) crosswinds ki wajah se cancel thi. IndiGo 6E-609 (21:20) book ho gayi hai, ITC Royal Bengal check-in 00:10 par shift ho gaya bina penalty ke, aur INR 7,500 claim file ho gaya.",
+  },
+];
+
+export const COMPARISON_ROWS = [
+  {
+    step: "Flight disruption check",
+    without: "Refresh airline apps at the gate and wait 25+ minutes on IVR hold.",
+    withAi: "One Hinglish or English message identifies PNR, disruption reason, and linked hotel.",
+  },
+  {
+    step: "Alternate seat rebooking",
+    without: "Stand in rebooking queues while remaining zero-difference seats sell out.",
+    withAi: "Earliest protected-waiver seat (12A) is selected and reissued with a new PNR.",
+  },
+  {
+    step: "Hotel check-in protection",
+    without: "Risk a no-show cancellation or late-arrival penalty after 10 PM cutoff.",
+    withAi: "Check-in window shifts automatically to arrival + 45m buffer with late-fee waiver.",
+  },
+  {
+    step: "DGCA compensation filing",
+    without: "Hunt through carrier refund portals, upload boarding passes, and chase receipts.",
+    withAi: "Priority DGCA compensation claim (INR 4,000–7,500 + meal voucher) filed in-flow.",
+  },
+];
+
+export const ORCHESTRATION_STEPS = [
+  {
+    num: "01",
+    title: "Detect flight & linked hotel",
+    method: "check_flight_status()",
+    desc: "Understands Hinglish or English queries (route, flight number, or PNR) and pulls live status, disruption reason, and tied hotel booking.",
+  },
+  {
+    num: "02",
+    title: "Lock protected alternate seat",
+    method: "find_alternate_flights()",
+    desc: "Scans live options on the corridor, picks the earliest protected zero-fare-difference flight, and issues a confirmed new PNR.",
+  },
+  {
+    num: "03",
+    title: "Shift hotel check-in window",
+    method: "update_hotel_checkin()",
+    desc: "Calculates new flight arrival plus a 45-minute airport transfer buffer and secures a fee-waived late check-in confirmation code.",
+  },
+  {
+    num: "04",
+    title: "Submit DGCA claim",
+    method: "file_delay_claim()",
+    desc: "Classifies cancellation or >3h delay eligibility, files the priority DGCA compensation + meal voucher claim, and returns the tracking ID.",
+  },
+];
+
+export const COVERAGE_HIGHLIGHTS = [
+  {
+    label: "Domestic carriers",
+    value: "Air India, IndiGo, Air India Express, Akasa Air",
+    detail: "Cross-airline protected waiver fallback when your original carrier cancels.",
+  },
+  {
+    label: "Hotel protection",
+    value: "Automated +45 min transfer buffer",
+    detail: "Direct check-in shift with late-arrival penalty waiver (LCI confirmation code).",
+  },
+  {
+    label: "DGCA eligibility",
+    value: "INR 7,500 cancel · INR 4,000 delay",
+    detail: "Includes INR 500 meal voucher and 3–5 business day UPI/Card settlement.",
+  },
+  {
+    label: "Execution layer",
+    value: "Graftcode WebSocket & MCP HTTP",
+    detail: "Direct typed Python service methods — zero REST boilerplate or hand-written APIs.",
+  },
+];
+
+export const LANDING_FAQS = [
+  {
+    q: "Do I have to pay a fare difference when TripRescue rebooks my flight?",
+    a: "When an airline cancels or delays beyond the DGCA threshold, TripRescue prioritizes protected-waiver seats at INR 0 fare difference first, and still surfaces secondary commercial options with exact fare differences in the Recovery Desk.",
+  },
+  {
+    q: "Can I type naturally in Hinglish or just drop a PNR?",
+    a: "Yes. You can write conversational Hinglish like “Meri Delhi se Bangalore wali flight cancel ho gayi”, English like “Mumbai to Goa flight delayed”, or simply enter a PNR (DEL882, BOM314, HYD501) or flight code (AI-505, 6E-419, UK-877).",
+  },
+  {
+    q: "How does hotel late check-in protection work?",
+    a: "Once your new alternate flight is booked, TripRescue adds a 45-minute airport transfer buffer to the updated arrival timestamp and updates your hotel reservation with a late-fee waiver confirmation code (e.g. LCI-4920).",
+  },
+  {
+    q: "Why are the Landing Page and the Recovery Desk separated?",
+    a: "The landing page helps travelers and teams understand disruption coverage and inspect live scenarios without clutter. When you click Open Recovery Desk, you enter a focused workspace built for multi-turn recovery, alternate flight inspection, and live 4-step Graftcode method telemetry.",
+  },
+];

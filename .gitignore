@@ -1,6 +1,26 @@
+# Dependencies & build outputs
 node_modules/
 dist/
+.vite/
+coverage/
+
+# Python artifacts
 __pycache__/
-*.pyc
+*.py[cod]
+*$py.class
+.venv/
+venv/
+*.egg-info/
+
+# Environment files
+.env
+.env.*
+!.env.example
+
+# Logs & temporary Graftcode discovery outputs
 *.log
+ugm.json
+
+# OS & editor clutter
 .DS_Store
+Thumbs.db
