@@ -1,3 +1,15 @@
+export interface AlternateOptionPreview {
+  flightNumber: string;
+  airline: string;
+  departure: string;
+  arrival: string;
+  duration: string;
+  fareDiffLabel: string;
+  fareDiffInr: number;
+  hotelCheckinTime: string;
+  cabin: string;
+}
+
 export interface RoutePreview {
   id: string;
   pnr: string;
@@ -27,7 +39,22 @@ export interface RoutePreview {
   claimType: string;
   prompt: string;
   assistantPreview: string;
+  alternateOptions: AlternateOptionPreview[];
 }
+
+export const CUSTOM_CITY_OPTIONS = [
+  { code: "DEL", city: "New Delhi" },
+  { code: "BOM", city: "Mumbai" },
+  { code: "BLR", city: "Bengaluru" },
+  { code: "MAA", city: "Chennai" },
+  { code: "PNQ", city: "Pune" },
+  { code: "HYD", city: "Hyderabad" },
+  { code: "CCU", city: "Kolkata" },
+  { code: "GOI", city: "Goa" },
+  { code: "AMD", city: "Ahmedabad" },
+  { code: "JAI", city: "Jaipur" },
+  { code: "COK", city: "Kochi" },
+];
 
 export const ROUTE_PREVIEWS: RoutePreview[] = [
   {
@@ -60,6 +87,41 @@ export const ROUTE_PREVIEWS: RoutePreview[] = [
     prompt: "Meri Delhi se Bangalore wali flight cancel ho gayi, sab manage kar do",
     assistantPreview:
       "Sab manage ho gaya! AI-505 (DEL → BLR) cancel thi. Aapko zero fare difference par AI-807 (20:45) mein Seat 12A mil gayi hai, Chancery Pavilion check-in 00:15 par shift ho gaya, aur INR 7,500 ka DGCA claim file ho gaya.",
+    alternateOptions: [
+      {
+        flightNumber: "AI-807",
+        airline: "Air India",
+        departure: "20:45",
+        arrival: "23:30",
+        duration: "2h 45m",
+        fareDiffLabel: "INR 0 Waiver",
+        fareDiffInr: 0,
+        hotelCheckinTime: "00:15",
+        cabin: "Economy (Protected)",
+      },
+      {
+        flightNumber: "6E-6412",
+        airline: "IndiGo",
+        departure: "21:30",
+        arrival: "00:10",
+        duration: "2h 40m",
+        fareDiffLabel: "+INR 1,200",
+        fareDiffInr: 1200,
+        hotelCheckinTime: "00:55",
+        cabin: "Economy",
+      },
+      {
+        flightNumber: "QP-1359",
+        airline: "Akasa Air",
+        departure: "22:15",
+        arrival: "00:55",
+        duration: "2h 40m",
+        fareDiffLabel: "+INR 850",
+        fareDiffInr: 850,
+        hotelCheckinTime: "01:40",
+        cabin: "Economy",
+      },
+    ],
   },
   {
     id: "bom-goi",
@@ -91,6 +153,30 @@ export const ROUTE_PREVIEWS: RoutePreview[] = [
     prompt: "Mumbai se Goa wali flight delay ho gayi, hotel aur claim manage karo",
     assistantPreview:
       "6E-419 (BOM → GOI) 210 min late thi. Protected waiver ke saath AI-663 (18:10) confirm ho gayi hai, Taj Resort Goa check-in 20:10 par shift ho gaya, aur INR 4,000 ka DGCA delay claim submit kar diya gaya.",
+    alternateOptions: [
+      {
+        flightNumber: "AI-663",
+        airline: "Air India",
+        departure: "18:10",
+        arrival: "19:25",
+        duration: "1h 15m",
+        fareDiffLabel: "INR 0 Waiver",
+        fareDiffInr: 0,
+        hotelCheckinTime: "20:10",
+        cabin: "Economy (Protected)",
+      },
+      {
+        flightNumber: "QP-1102",
+        airline: "Akasa Air",
+        departure: "19:00",
+        arrival: "20:15",
+        duration: "1h 15m",
+        fareDiffLabel: "+INR 600",
+        fareDiffInr: 600,
+        hotelCheckinTime: "21:00",
+        cabin: "Economy",
+      },
+    ],
   },
   {
     id: "hyd-ccu",
@@ -122,6 +208,30 @@ export const ROUTE_PREVIEWS: RoutePreview[] = [
     prompt: "Hyderabad se Kolkata flight cancel — rebook + hotel + claim",
     assistantPreview:
       "UK-877 (HYD → CCU) crosswinds ki wajah se cancel thi. IndiGo 6E-609 (21:20) book ho gayi hai, ITC Royal Bengal check-in 00:10 par shift ho gaya bina penalty ke, aur INR 7,500 claim file ho gaya.",
+    alternateOptions: [
+      {
+        flightNumber: "6E-609",
+        airline: "IndiGo",
+        departure: "21:20",
+        arrival: "23:25",
+        duration: "2h 05m",
+        fareDiffLabel: "INR 0 Waiver",
+        fareDiffInr: 0,
+        hotelCheckinTime: "00:10",
+        cabin: "Economy (Protected)",
+      },
+      {
+        flightNumber: "AI-529",
+        airline: "Air India",
+        departure: "22:30",
+        arrival: "00:35",
+        duration: "2h 05m",
+        fareDiffLabel: "+INR 950",
+        fareDiffInr: 950,
+        hotelCheckinTime: "01:20",
+        cabin: "Economy",
+      },
+    ],
   },
 ];
 
@@ -205,7 +315,7 @@ export const LANDING_FAQS = [
   },
   {
     q: "Can I type naturally in Hinglish or just drop a PNR?",
-    a: "Yes. You can write conversational Hinglish like “Meri Delhi se Bangalore wali flight cancel ho gayi”, English like “Mumbai to Goa flight delayed”, or simply enter a PNR (DEL882, BOM314, HYD501) or flight code (AI-505, 6E-419, UK-877).",
+    a: "Yes. You can write conversational Hinglish like “Meri Delhi se Bangalore wali flight cancel ho gayi”, English like “Mumbai to Goa flight delayed”, or simply enter a PNR (DEL882, BOM314, HYD501) or flight code (AI-505, 6E-419, UK-877) — or speak hands-free with the mic.",
   },
   {
     q: "How does hotel late check-in protection work?",
@@ -213,6 +323,6 @@ export const LANDING_FAQS = [
   },
   {
     q: "Why are the Landing Page and the Recovery Desk separated?",
-    a: "The landing page helps travelers and teams understand disruption coverage and inspect live scenarios without clutter. When you click Open Recovery Desk, you enter a focused workspace built for multi-turn recovery, alternate flight inspection, and live 4-step Graftcode method telemetry.",
+    a: "The landing page helps travelers explore disruption scenarios, compare alternate flights, and calculate DGCA compensation without clutter. Clicking Open Recovery Desk launches a full-viewport workspace with voice rescue, session history, and live Graftcode telemetry.",
   },
 ];

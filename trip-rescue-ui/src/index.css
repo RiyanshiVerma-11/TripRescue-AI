@@ -94,20 +94,65 @@ input:focus-visible {
    ========================================================= */
 
 .landing-root {
-  background:
-    radial-gradient(960px 520px at 88% -6%, rgba(29, 78, 216, 0.07), transparent 64%),
-    radial-gradient(640px 380px at 6% 12%, rgba(4, 120, 87, 0.05), transparent 60%),
-    var(--canvas);
+  background: var(--canvas);
   min-height: 100vh;
+}
+
+/* Full-bleed blurred aircraft-in-sky stage */
+.sky-hero-stage {
+  position: relative;
+  overflow: hidden;
+  background: #081427;
+  color: #f8fafc;
+  min-height: min(92vh, 840px);
+  display: flex;
+  flex-direction: column;
+}
+
+.sky-backdrop-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.sky-backdrop-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 42%;
+  filter: blur(5px) saturate(1.12) brightness(0.92);
+  transform: scale(1.06);
+}
+
+.sky-backdrop-scrim {
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(
+      105deg,
+      rgba(6, 15, 31, 0.88) 0%,
+      rgba(9, 22, 44, 0.72) 50%,
+      rgba(11, 29, 58, 0.56) 100%
+    ),
+    linear-gradient(
+      180deg,
+      rgba(6, 15, 31, 0.45) 0%,
+      transparent 28%,
+      rgba(6, 15, 31, 0.52) 100%
+    );
 }
 
 .landing-header {
   position: sticky;
   top: 0;
   z-index: 40;
-  background: rgba(247, 249, 252, 0.88);
-  backdrop-filter: blur(12px);
-  border-bottom: 1px solid var(--rule);
+}
+
+.landing-header.glass-header {
+  background: rgba(7, 17, 34, 0.52);
+  backdrop-filter: blur(14px);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.14);
 }
 
 .landing-header-inner {
@@ -132,7 +177,8 @@ input:focus-visible {
   width: 36px;
   height: 36px;
   border-radius: 10px;
-  background: var(--navy-deep);
+  background: rgba(255, 255, 255, 0.16);
+  border: 1px solid rgba(255, 255, 255, 0.25);
   color: #ffffff;
   display: grid;
   place-items: center;
@@ -153,7 +199,7 @@ input:focus-visible {
 
 .brand-subtitle {
   font-size: 0.74rem;
-  color: var(--ink-muted);
+  color: rgba(226, 232, 240, 0.78);
 }
 
 .landing-nav {
@@ -166,12 +212,12 @@ input:focus-visible {
   text-decoration: none;
   font-size: 0.88rem;
   font-weight: 600;
-  color: var(--ink-secondary);
+  color: rgba(241, 245, 249, 0.86);
   transition: color 0.15s ease;
 }
 
 .landing-nav-link:hover {
-  color: var(--ink);
+  color: #ffffff;
 }
 
 .landing-header-actions {
@@ -186,11 +232,11 @@ input:focus-visible {
   gap: 8px;
   padding: 6px 12px;
   border-radius: 999px;
-  border: 1px solid var(--rule);
-  background: var(--surface);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: rgba(15, 29, 54, 0.56);
   font-size: 0.78rem;
   font-weight: 600;
-  color: var(--ink-secondary);
+  color: #e2e8f0;
 }
 
 .primary-cta-btn {
@@ -213,192 +259,253 @@ input:focus-visible {
   transform: translateY(-1px);
 }
 
+.primary-cta-btn.sky-cta-btn {
+  background: #ffffff;
+  color: var(--navy-deep);
+}
+
+.primary-cta-btn.sky-cta-btn:hover {
+  background: #e0ecff;
+  color: var(--navy-deep);
+}
+
 .primary-cta-btn.large {
   padding: 13px 24px;
   font-size: 0.95rem;
 }
 
+.full-width-cta {
+  width: 100%;
+  justify-content: center;
+  padding: 12px 18px;
+}
+
 /* Landing Hero */
 .landing-hero {
+  position: relative;
+  z-index: 1;
+  flex: 1;
+  width: 100%;
   max-width: 1320px;
   margin: 0 auto;
-  padding: 56px 28px 64px;
+  padding: 42px 28px 54px;
   display: grid;
-  grid-template-columns: minmax(0, 1.08fr) minmax(340px, 0.95fr);
-  gap: 48px;
+  grid-template-columns: minmax(0, 1.06fr) minmax(350px, 0.96fr);
+  gap: 44px;
   align-items: center;
 }
 
-.hero-pill-note {
+.hero-pill-note.sky-pill {
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  padding: 5px 12px;
+  padding: 5px 13px;
   border-radius: 999px;
-  background: var(--cobalt-soft);
-  color: var(--cobalt);
+  background: rgba(59, 130, 246, 0.22);
+  border: 1px solid rgba(147, 197, 253, 0.36);
+  color: #dbeafe;
   font-size: 0.82rem;
   font-weight: 600;
   margin-bottom: 18px;
 }
 
-.landing-headline {
+.landing-headline.sky-headline {
   margin: 0;
   font-family: var(--font-display);
-  font-size: clamp(2.35rem, 4.4vw, 3.85rem);
-  line-height: 1.06;
+  font-size: clamp(2.45rem, 4.5vw, 3.95rem);
+  line-height: 1.05;
   letter-spacing: -0.035em;
   font-weight: 700;
-  color: var(--ink);
+  color: #ffffff;
   max-width: 15ch;
+  text-shadow: 0 2px 24px rgba(4, 10, 24, 0.45);
 }
 
-.landing-lead {
-  margin: 20px 0 0;
-  font-size: 1.05rem;
+.landing-lead.sky-lead {
+  margin: 18px 0 0;
+  font-size: 1.04rem;
   line-height: 1.66;
-  color: var(--ink-secondary);
-  max-width: 56ch;
+  color: rgba(241, 245, 249, 0.9);
+  max-width: 55ch;
 }
 
-.hero-launcher-form {
-  margin-top: 28px;
-  max-width: 620px;
+/* Interactive Corridor Builder Glass Panel */
+.corridor-builder-glass {
+  margin-top: 26px;
+  max-width: 660px;
+  padding: 14px;
+  border-radius: 16px;
+  background: rgba(9, 20, 40, 0.62);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  backdrop-filter: blur(18px);
 }
 
-.hero-launcher-box {
+.corridor-builder-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr auto auto;
+  gap: 10px;
+  align-items: end;
+}
+
+.corridor-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.corridor-field span {
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: rgba(203, 213, 225, 0.88);
+}
+
+.corridor-field select {
+  width: 100%;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(15, 29, 54, 0.88);
+  color: #ffffff;
+  border-radius: 10px;
+  padding: 9px 10px;
+  font-size: 0.84rem;
+  font-weight: 600;
+}
+
+.corridor-status-toggle {
+  display: inline-flex;
+  padding: 3px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+}
+
+.toggle-pill-opt {
+  border: none;
+  background: transparent;
+  color: #cbd5e1;
+  padding: 7px 10px;
+  border-radius: 7px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.toggle-pill-opt.active {
+  background: #3b82f6;
+  color: #ffffff;
+}
+
+.corridor-launch-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: none;
+  border-radius: 10px;
+  padding: 10px 16px;
+  background: #3b82f6;
+  color: #ffffff;
+  font-size: 0.86rem;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.15s ease;
+}
+
+.corridor-launch-btn:hover {
+  background: #2563eb;
+}
+
+.quick-flight-search {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(255, 255, 255, 0.14);
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 6px 6px 6px 14px;
-  border-radius: 14px;
-  border: 1.5px solid var(--rule-strong);
-  background: var(--surface);
-  transition: border-color 0.16s ease;
+  gap: 8px;
 }
 
-.hero-launcher-box:focus-within {
-  border-color: var(--cobalt);
-}
-
-.launcher-icon {
-  color: var(--ink-muted);
-  flex-shrink: 0;
-}
-
-.hero-launcher-input {
+.quick-flight-input {
   flex: 1;
   min-width: 0;
   border: none;
   background: transparent;
-  padding: 10px 4px;
-  font-size: 0.95rem;
-  color: var(--ink);
+  padding: 6px 4px;
+  font-size: 0.86rem;
+  color: #ffffff;
   outline: none;
 }
 
-.hero-launcher-input::placeholder {
-  color: var(--ink-muted);
+.quick-flight-input::placeholder {
+  color: rgba(203, 213, 225, 0.7);
 }
 
-.launcher-submit-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  border: none;
-  border-radius: 10px;
-  padding: 11px 18px;
-  background: var(--cobalt);
+.quick-flight-submit {
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  background: rgba(255, 255, 255, 0.1);
   color: #ffffff;
-  font-size: 0.9rem;
+  border-radius: 8px;
+  padding: 6px 12px;
+  font-size: 0.78rem;
   font-weight: 600;
   cursor: pointer;
   white-space: nowrap;
-  transition: background 0.16s ease;
 }
 
-.launcher-submit-btn:hover {
-  background: var(--cobalt-hover);
-}
-
-.hero-sample-row {
-  margin-top: 12px;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.sample-prefix {
-  font-size: 0.82rem;
-  color: var(--ink-muted);
-  margin-right: 4px;
-}
-
-.sample-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  border: 1px solid var(--rule);
-  background: var(--surface);
-  border-radius: 999px;
-  padding: 4px 11px;
-  font-size: 0.78rem;
-  font-weight: 600;
-  color: var(--ink-secondary);
-  cursor: pointer;
-  transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease;
-}
-
-.sample-chip:hover,
-.sample-chip.selected {
-  border-color: var(--cobalt);
-  color: var(--cobalt);
-  background: var(--cobalt-soft);
+.quick-flight-submit:hover {
+  background: rgba(255, 255, 255, 0.2);
 }
 
 .hero-secondary-row {
   margin-top: 22px;
   display: flex;
   align-items: center;
-  gap: 18px;
+  gap: 20px;
   flex-wrap: wrap;
 }
 
-.secondary-cta-btn {
-  border: 1px solid var(--rule-strong);
-  background: var(--surface);
-  color: var(--ink);
+.sky-primary-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  border: 1.5px solid rgba(255, 255, 255, 0.72);
+  background: rgba(255, 255, 255, 0.12);
+  color: #ffffff;
   border-radius: 999px;
-  padding: 9px 18px;
-  font-size: 0.88rem;
+  padding: 10px 20px;
+  font-size: 0.9rem;
   font-weight: 600;
   cursor: pointer;
-  transition: border-color 0.15s ease, background 0.15s ease;
+  backdrop-filter: blur(8px);
+  transition: background 0.15s ease;
 }
 
-.secondary-cta-btn:hover {
-  border-color: var(--ink);
-  background: var(--canvas-tint);
+.sky-primary-action:hover {
+  background: #ffffff;
+  color: var(--navy-deep);
 }
 
-.text-anchor-link {
+.sky-secondary-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
   font-size: 0.88rem;
   font-weight: 600;
-  color: var(--cobalt);
+  color: #bfdbfe;
   text-decoration: none;
 }
 
-.text-anchor-link:hover {
+.sky-secondary-link:hover {
+  color: #ffffff;
   text-decoration: underline;
 }
 
-/* Signature Boarding Pass Preview Card */
-.boarding-card {
-  background: var(--surface);
-  border: 1px solid var(--rule-strong);
+/* Signature Frosted Glass Boarding Pass Preview */
+.boarding-card.glass-boarding-card {
+  background: rgba(9, 20, 40, 0.68);
+  border: 1px solid rgba(255, 255, 255, 0.22);
   border-radius: 18px;
   overflow: hidden;
+  backdrop-filter: blur(20px);
+  color: #f8fafc;
 }
 
 .boarding-top-bar {
@@ -407,8 +514,8 @@ input:focus-visible {
   justify-content: space-between;
   gap: 12px;
   padding: 0 20px;
-  border-bottom: 1px solid var(--rule);
-  background: var(--canvas-tint);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.05);
 }
 
 .boarding-tabs {
@@ -428,13 +535,13 @@ input:focus-visible {
   gap: 6px;
   font-size: 0.82rem;
   font-weight: 700;
-  color: var(--ink-muted);
+  color: rgba(203, 213, 225, 0.72);
   cursor: pointer;
   white-space: nowrap;
 }
 
 .boarding-tab.active {
-  color: var(--ink);
+  color: #ffffff;
 }
 
 .boarding-tab-sub {
@@ -448,18 +555,18 @@ input:focus-visible {
   right: 0;
   bottom: 0;
   height: 2px;
-  background: var(--cobalt);
+  background: #60a5fa;
 }
 
 .boarding-pnr {
   font-size: 0.76rem;
   font-weight: 700;
-  color: var(--ink-secondary);
+  color: #93c5fd;
   white-space: nowrap;
 }
 
 .boarding-body {
-  padding: 22px 22px 18px;
+  padding: 20px 22px 18px;
 }
 
 .boarding-airports {
@@ -470,15 +577,16 @@ input:focus-visible {
 }
 
 .airport-code {
-  font-size: 2.05rem;
+  font-size: 2rem;
   font-weight: 700;
   letter-spacing: -0.04em;
   line-height: 1;
+  color: #ffffff;
 }
 
 .airport-city {
   font-size: 0.82rem;
-  color: var(--ink-muted);
+  color: rgba(203, 213, 225, 0.82);
   margin-top: 4px;
 }
 
@@ -497,18 +605,18 @@ input:focus-visible {
 }
 
 .disruption-badge.cancelled {
-  background: var(--rose-soft);
-  color: var(--rose);
+  background: rgba(244, 63, 94, 0.2);
+  color: #fda4af;
 }
 
 .disruption-badge.delayed {
-  background: var(--amber-soft);
-  color: var(--amber);
+  background: rgba(245, 158, 11, 0.2);
+  color: #fcd34d;
 }
 
 .arc-svg-wrap {
   position: relative;
-  margin: 10px 0 8px;
+  margin: 8px 0 10px;
 }
 
 .arc-svg {
@@ -522,53 +630,142 @@ input:focus-visible {
   width: 28px;
   height: 28px;
   border-radius: 999px;
-  background: var(--cobalt);
+  background: #3b82f6;
   color: #ffffff;
   display: grid;
   place-items: center;
   transform: translate(-50%, -50%);
 }
 
-.boarding-reason {
+/* Interactive Alternate Flight Picker inside Boarding Pass */
+.alt-flight-picker {
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.alt-picker-head {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  padding: 8px 12px;
-  border-radius: 10px;
-  background: var(--canvas);
-  font-size: 0.8rem;
+  gap: 8px;
+  font-size: 0.74rem;
+  color: #cbd5e1;
+  margin-bottom: 8px;
 }
 
-.reason-label {
-  color: var(--ink-muted);
+.sim-replay-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 1px solid rgba(147, 197, 253, 0.35);
+  background: rgba(59, 130, 246, 0.2);
+  color: #dbeafe;
+  border-radius: 999px;
+  padding: 3px 9px;
+  font-size: 0.71rem;
   font-weight: 600;
-  white-space: nowrap;
+  cursor: pointer;
 }
 
-.reason-text {
-  color: var(--ink-secondary);
-  text-align: right;
+.alt-picker-pills {
+  display: flex;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
+.alt-pill {
+  flex: 1;
+  min-width: 112px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(9, 20, 40, 0.55);
+  color: #e2e8f0;
+  border-radius: 9px;
+  padding: 7px 9px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  font-size: 0.74rem;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.alt-pill.active {
+  border-color: #34d399;
+  background: rgba(16, 185, 129, 0.16);
+  color: #ffffff;
+}
+
+.alt-pill-fare {
+  font-size: 0.69rem;
+  color: #6ee7b7;
+  font-weight: 600;
+}
+
+.sim-progress-strip {
+  margin-top: 10px;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.sim-step-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 8px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.05);
+  font-size: 0.71rem;
+  color: #94a3b8;
+}
+
+.sim-step-chip.active {
+  background: rgba(59, 130, 246, 0.25);
+  color: #dbeafe;
+}
+
+.sim-step-chip.done {
+  background: rgba(16, 185, 129, 0.18);
+  color: #a7f3d0;
+}
+
+.sim-step-icon {
+  width: 16px;
+  height: 16px;
+  border-radius: 999px;
+  display: grid;
+  place-items: center;
+  font-size: 0.65rem;
+  font-weight: 700;
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.sim-step-chip.done .sim-step-icon {
+  background: #10b981;
+  color: #06281e;
 }
 
 .boarding-perforation {
   position: relative;
   display: flex;
   align-items: center;
-  margin: 18px -22px 16px;
+  margin: 16px -22px 14px;
 }
 
 .perforation-line {
   flex: 1;
-  border-top: 1.5px dashed var(--rule-strong);
+  border-top: 1.5px dashed rgba(255, 255, 255, 0.22);
 }
 
 .notch {
   width: 16px;
   height: 16px;
   border-radius: 999px;
-  background: var(--canvas);
-  border: 1px solid var(--rule-strong);
+  background: rgba(9, 20, 40, 0.9);
+  border: 1px solid rgba(255, 255, 255, 0.2);
 }
 
 .notch-left {
@@ -597,25 +794,25 @@ input:focus-visible {
   gap: 5px;
   font-size: 0.74rem;
   font-weight: 600;
-  color: var(--ink-muted);
+  color: rgba(203, 213, 225, 0.76);
 }
 
 .outcome-v {
   font-size: 0.9rem;
   font-weight: 700;
-  color: var(--ink);
+  color: #ffffff;
 }
 
 .outcome-s {
-  font-size: 0.76rem;
-  color: var(--emerald);
+  font-size: 0.75rem;
+  color: #6ee7b7;
   font-weight: 600;
 }
 
 .boarding-footer {
-  margin-top: 18px;
+  margin-top: 16px;
   padding-top: 14px;
-  border-top: 1px solid var(--rule);
+  border-top: 1px solid rgba(255, 255, 255, 0.14);
 }
 
 .boarding-launch-btn {
@@ -627,16 +824,16 @@ input:focus-visible {
   border: none;
   border-radius: 10px;
   padding: 11px 16px;
-  background: var(--navy-deep);
+  background: #3b82f6;
   color: #ffffff;
   font-size: 0.86rem;
-  font-weight: 600;
+  font-weight: 700;
   cursor: pointer;
   transition: background 0.16s ease;
 }
 
 .boarding-launch-btn:hover {
-  background: var(--cobalt);
+  background: #2563eb;
 }
 
 /* Proof Strip */
@@ -800,14 +997,183 @@ input:focus-visible {
   flex-shrink: 0;
 }
 
-/* Midnight Navy Scenario Workbench */
+/* Interactive DGCA Calculator */
+.calculator-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(300px, 0.85fr);
+  gap: 28px;
+  align-items: stretch;
+}
+
+.calc-controls-panel {
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-radius: 16px;
+  padding: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.calc-group {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.calc-label {
+  font-size: 0.86rem;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.calc-pills {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.calc-pill {
+  border: 1px solid var(--rule-strong);
+  background: var(--canvas);
+  color: var(--ink-secondary);
+  border-radius: 999px;
+  padding: 7px 13px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.calc-pill.active {
+  border-color: var(--cobalt);
+  background: var(--cobalt);
+  color: #ffffff;
+}
+
+.calc-slider-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.calc-fare-val {
+  font-size: 0.94rem;
+  font-weight: 700;
+  color: var(--cobalt);
+}
+
+.calc-range-input {
+  width: 100%;
+  accent-color: var(--cobalt);
+  cursor: pointer;
+}
+
+.calc-checkbox-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 0.86rem;
+  font-weight: 600;
+  color: var(--ink-secondary);
+  cursor: pointer;
+}
+
+.calc-results-panel {
+  background: var(--navy-deep);
+  color: #f8fafc;
+  border-radius: 16px;
+  padding: 26px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.calc-result-kicker {
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: #93c5fd;
+}
+
+.calc-total-value {
+  font-family: var(--font-display);
+  font-size: 2.35rem;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  line-height: 1.05;
+  color: #ffffff;
+}
+
+.calc-result-note {
+  margin: 0;
+  font-size: 0.86rem;
+  color: #cbd5e1;
+  line-height: 1.55;
+}
+
+.calc-breakdown {
+  margin-top: 4px;
+  border-top: 1px solid rgba(255, 255, 255, 0.14);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.14);
+  padding: 12px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.calc-break-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 0.84rem;
+  color: #cbd5e1;
+}
+
+.signal-ok-text {
+  color: #34d399;
+}
+
+/* Blurred Twilight Wing Scenario Workbench */
 .workbench-band {
+  position: relative;
+  overflow: hidden;
   background: var(--navy-deep);
   color: #f8fafc;
   padding: 76px 28px;
 }
 
+.workbench-bg-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.workbench-bg-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
+  filter: blur(9px) brightness(0.65);
+  transform: scale(1.07);
+}
+
+.workbench-bg-scrim {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    180deg,
+    rgba(7, 17, 34, 0.84) 0%,
+    rgba(9, 20, 38, 0.78) 55%,
+    rgba(7, 17, 34, 0.9) 100%
+  );
+}
+
 .workbench-inner {
+  position: relative;
+  z-index: 1;
   max-width: 1320px;
   margin: 0 auto;
 }
@@ -2537,9 +2903,14 @@ input:focus-visible {
 
 @media (max-width: 1120px) {
   .landing-hero,
+  .calculator-grid,
   .workbench-grid,
   .coverage-faq-section {
     grid-template-columns: 1fr;
+  }
+
+  .corridor-builder-row {
+    grid-template-columns: 1fr 1fr;
   }
 
   .proof-strip-inner,
@@ -2663,10 +3034,13 @@ input:focus-visible {
     grid-template-columns: 1fr;
   }
 
-  .hero-launcher-box {
-    flex-direction: column;
-    align-items: stretch;
-    padding: 10px;
+  .hero-launcher-box,
+  .corridor-builder-row {
+    grid-template-columns: 1fr;
+  }
+
+  .sim-progress-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .launcher-icon {
