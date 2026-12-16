@@ -13,6 +13,7 @@ import {
   History,
   KeyRound,
   Menu,
+  Mic,
   PanelRightClose,
   PanelRightOpen,
   Plane,
@@ -22,8 +23,10 @@ import {
   RotateCcw,
   Send,
   Sparkles,
+  Square,
   X,
 } from "lucide-react";
+import { useVoiceRescue } from "../hooks/useVoiceRescue";
 import {
   checkGatewayHealth,
   GRAFT_GATEWAY_LABEL,
@@ -198,6 +201,24 @@ export function RecoveryApp({
   const chatEndRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const consumedPromptRef = useRef<string | null>(null);
+  const executePromptRef = useRef<(text: string) => void>(() => {});
+
+  const {
+    supported: voiceSupported,
+    listening: voiceListening,
+    voiceLang,
+    setVoiceLang,
+    voiceError,
+    clearVoiceError,
+    startListening,
+    stopListening,
+  } = useVoiceRescue({
+    onInterimTranscript: (text) => setComposerInput(text),
+    onFinalTranscript: (text) => {
+      setComposerInput(text);
+      executePromptRef.current(text);
+    },
+  });
 
   useEffect(() => {
     try {
@@ -280,6 +301,10 @@ export function RecoveryApp({
       setMode(options.overrideMode);
     }
 
+    if (voiceListening) {
+      stopListening();
+    }
+    clearVoiceError();
     setComposerInput("");
     setMobileSidebarOpen(false);
     setBusy(true);
@@ -354,6 +379,10 @@ export function RecoveryApp({
       window.setTimeout(() => inputRef.current?.focus(), 60);
     }
   }
+
+  executePromptRef.current = (text: string) => {
+    void executePrompt(text);
+  };
 
   useEffect(() => {
     if (pendingPrompt && consumedPromptRef.current !== pendingPrompt) {
@@ -724,6 +753,23 @@ export function RecoveryApp({
                       ? "Claude Opus 5.5 inspects live tools discovered from Graftcode /mcp and invokes only what your question requires."
                       : "Discovers tools from Graftcode /mcp and dynamically chooses 1, 2, or all 4 tools based on your query — or add an Anthropic key in the top bar for Claude Opus 5.5."}
                   </p>
+                  {voiceSupported && (
+                    <div className="onboarding-voice-row">
+                      <button
+                        type="button"
+                        className={`voice-panic-cta ${voiceListening ? "active" : ""}`}
+                        disabled={busy}
+                        onClick={startListening}
+                      >
+                        {voiceListening ? <Square size={14} /> : <Mic size={14} />}
+                        <span>
+                          {voiceListening
+                            ? "Listening — speak your disrupted flight..."
+                            : "Speak in Hinglish or English (Airport Voice Rescue)"}
+                        </span>
+                      </button>
+                    </div>
+                  )}
                   <div className="onboarding-starters">
                     {ROUTE_PREVIEWS.map((route) => (
                       <button
@@ -1182,17 +1228,100 @@ export function RecoveryApp({
               </button>
             </div>
 
-            <form className="composer-form" onSubmit={handleComposerSubmit}>
+            {voiceListening && (
+              <div className="voice-live-banner" role="status" aria-live="polite">
+                <span className="voice-pulse-dot" aria-hidden="true" />
+                <span>
+                  Listening in{" "}
+                  <strong className="mono">
+                    {voiceLang === "en-IN" ? "Hinglish (EN-IN)" : "Hindi (HI-IN)"}
+                  </strong>{" "}
+                  — say e.g. “Meri Delhi se Bangalore wali flight cancel ho gayi”
+                </span>
+                <button
+                  type="button"
+                  className="voice-stop-link"
+                  onClick={stopListening}
+                >
+                  Stop
+                </button>
+              </div>
+            )}
+
+            {voiceError && (
+              <div className="voice-error-banner" role="alert">
+                <span>{voiceError}</span>
+                <button
+                  type="button"
+                  className="icon-close-btn"
+                  onClick={clearVoiceError}
+                  aria-label="Dismiss voice notice"
+                >
+                  <X size={13} />
+                </button>
+              </div>
+            )}
+
+            <form className={`composer-form ${voiceListening ? "listening" : ""}`} onSubmit={handleComposerSubmit}>
               <input
                 ref={inputRef}
                 type="text"
                 className="composer-input"
                 value={composerInput}
                 onChange={(e) => setComposerInput(e.target.value)}
-                placeholder="Ask flight status, compare alternates, or rescue a whole trip in Hinglish/English..."
+                placeholder={
+                  voiceListening
+                    ? "Listening... speak clearly into your microphone"
+                    : "Ask flight status, compare alternates, or tap the mic to speak in Hinglish..."
+                }
                 disabled={busy}
                 aria-label="Message TripRescue AI"
               />
+              {voiceSupported && (
+                <div className="composer-voice-group">
+                  <button
+                    type="button"
+                    className="voice-lang-btn mono"
+                    disabled={busy || voiceListening}
+                    onClick={() =>
+                      setVoiceLang((prev) => (prev === "en-IN" ? "hi-IN" : "en-IN"))
+                    }
+                    title="Switch speech recognition accent/language (EN-IN for Hinglish, HI-IN for Hindi)"
+                  >
+                    {voiceLang === "en-IN" ? "EN-IN" : "HI-IN"}
+                  </button>
+                  <button
+                    type="button"
+                    className={`voice-mic-btn ${voiceListening ? "listening" : ""}`}
+                    disabled={busy}
+                    onClick={startListening}
+                    aria-label={
+                      voiceListening ? "Stop voice input" : "Speak disrupted flight in Hinglish or English"
+                    }
+                    title={
+                      voiceListening
+                        ? "Stop listening"
+                        : "Speak in Hinglish or English (hands-free Airport Rescue)"
+                    }
+                  >
+                    {voiceListening ? <Square size={14} /> : <Mic size={16} />}
+                    <span className="voice-mic-label">
+                      {voiceListening ? "Listening" : "Voice"}
+                    </span>
+                  </button>
+                </div>
+              )}
+              {!voiceSupported && (
+                <button
+                  type="button"
+                  className="voice-mic-btn unsupported"
+                  disabled
+                  title="Voice input requires Chrome or Edge"
+                  aria-label="Voice input unsupported in this browser"
+                >
+                  <Mic size={16} />
+                </button>
+              )}
               <button
                 type="submit"
                 className="composer-send-btn"

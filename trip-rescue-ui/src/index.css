@@ -2384,6 +2384,153 @@ input:focus-visible {
   color: var(--emerald);
 }
 
+/* Hinglish Voice Rescue Controls */
+.onboarding-voice-row {
+  margin-top: 14px;
+}
+
+.voice-panic-cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  border: 1.5px solid var(--cobalt);
+  background: var(--cobalt-soft);
+  color: var(--cobalt);
+  border-radius: 999px;
+  padding: 8px 15px;
+  font-size: 0.82rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.voice-panic-cta:hover:not(:disabled) {
+  background: var(--cobalt);
+  color: #ffffff;
+}
+
+.voice-panic-cta.active {
+  border-color: var(--rose);
+  background: var(--rose);
+  color: #ffffff;
+}
+
+.voice-live-banner,
+.voice-error-banner {
+  max-width: 860px;
+  margin: 0 auto 8px;
+  padding: 7px 12px;
+  border-radius: 9px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 0.78rem;
+}
+
+.voice-live-banner {
+  background: var(--rose-soft);
+  border: 1px solid rgba(190, 18, 60, 0.25);
+  color: var(--ink);
+}
+
+.voice-error-banner {
+  justify-content: space-between;
+  background: var(--amber-soft);
+  border: 1px solid rgba(180, 83, 9, 0.25);
+  color: var(--amber);
+}
+
+.voice-pulse-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 999px;
+  background: var(--rose);
+  flex-shrink: 0;
+  animation: voice-pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes voice-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(190, 18, 60, 0.45);
+  }
+  50% {
+    box-shadow: 0 0 0 6px rgba(190, 18, 60, 0);
+  }
+}
+
+.voice-stop-link {
+  margin-left: auto;
+  border: 1px solid rgba(190, 18, 60, 0.35);
+  background: var(--surface);
+  color: var(--rose);
+  border-radius: 6px;
+  padding: 2px 9px;
+  font-size: 0.74rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.composer-form.listening {
+  border-color: var(--rose);
+  background: var(--surface);
+}
+
+.composer-voice-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.voice-lang-btn {
+  border: 1px solid var(--rule-strong);
+  background: var(--surface);
+  color: var(--ink-secondary);
+  border-radius: 8px;
+  padding: 6px 8px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.voice-lang-btn:hover:not(:disabled) {
+  border-color: var(--cobalt);
+  color: var(--cobalt);
+}
+
+.voice-mic-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: 1px solid var(--rule-strong);
+  background: var(--surface);
+  color: var(--ink);
+  border-radius: 9px;
+  padding: 8px 11px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.voice-mic-btn:hover:not(:disabled) {
+  border-color: var(--cobalt);
+  color: var(--cobalt);
+  background: var(--cobalt-soft);
+}
+
+.voice-mic-btn.listening {
+  border-color: var(--rose);
+  background: var(--rose);
+  color: #ffffff;
+}
+
+.voice-mic-btn.unsupported {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
 /* =========================================================
    RESPONSIVE BREAKPOINTS
    ========================================================= */
@@ -2544,7 +2691,9 @@ input:focus-visible {
 
   .topbar-new-btn span,
   .trace-toggle-btn span:first-of-type,
-  .agent-mode-btn span {
+  .agent-mode-btn span,
+  .voice-mic-label,
+  .voice-lang-btn {
     display: none;
   }
 }
@@ -2552,5 +2701,9 @@ input:focus-visible {
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
+  }
+
+  .voice-pulse-dot {
+    animation: none;
   }
 }
