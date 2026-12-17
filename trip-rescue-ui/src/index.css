@@ -2669,12 +2669,25 @@ input:focus-visible {
 
 .provider-pref-row {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 4px;
   padding: 3px;
   border-radius: 9px;
   background: #f1f5f9;
   border: 1px solid #e2e8f0;
+}
+
+.server-ai-status-box {
+  padding: 7px 9px;
+  border-radius: 8px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  font-size: 0.72rem;
+  color: #334155;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
 }
 
 .provider-pref-btn {

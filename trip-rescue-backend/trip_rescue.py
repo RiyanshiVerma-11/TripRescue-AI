@@ -2,7 +2,11 @@ from datetime import datetime, timedelta, timezone
 import hashlib
 import json
 import math
+import os
 import re
+import time
+import urllib.error
+import urllib.request
 
 _IST = timezone(timedelta(hours=5, minutes=30))
 
@@ -1359,3 +1363,623 @@ class TripRescueService:
             ),
         }
         return json.dumps(payload)
+
+    @staticmethod
+    def get_ai_capabilities() -> str:
+        """Report which server-side LLM providers are configured via .env (without exposing keys)."""
+        gemini_ready = bool(os.environ.get("GEMINI_API_KEY", "").strip())
+        groq_ready = bool(os.environ.get("GROQ_API_KEY", "").strip())
+        groq_models = _resolve_groq_models()
+        default_provider = (
+            "gemini-2-5-flash"
+            if gemini_ready
+            else ("groq-server" if groq_ready else "none")
+        )
+        return json.dumps(
+            {
+                "gemini_configured": gemini_ready,
+                "groq_configured": groq_ready,
+                "gemini_model": "gemini-2.5-flash",
+                "groq_model": groq_models[0],
+                "default_provider": default_provider,
+            }
+        )
+
+    @staticmethod
+    def orchestrate_trip_rescue(user_query: str, preferred_provider: str) -> str:
+        """Run multi-turn LLM tool orchestration server-side using .env GEMINI_API_KEY / GROQ_API_KEY."""
+        query = (user_query or "").strip()
+        if not query:
+            return json.dumps(
+                {
+                    "used_server_llm": False,
+                    "provider": "none",
+                    "assistant_text": "Please enter a flight number, PNR, or disruption message.",
+                    "bundle": {},
+                    "steps": [],
+                    "error": "",
+                }
+            )
+
+        pref = (preferred_provider or "auto").strip().lower()
+        gemini_key = os.environ.get("GEMINI_API_KEY", "").strip()
+        groq_key = os.environ.get("GROQ_API_KEY", "").strip()
+
+        attempts: list[tuple[str, str]] = []
+        if pref == "groq":
+            if groq_key:
+                attempts.append(("groq", groq_key))
+            if gemini_key:
+                attempts.append(("gemini", gemini_key))
+        else:
+            if gemini_key:
+                attempts.append(("gemini", gemini_key))
+            if groq_key:
+                attempts.append(("groq", groq_key))
+
+        if not attempts:
+            return json.dumps(
+                {
+                    "used_server_llm": False,
+                    "provider": "none",
+                    "assistant_text": "",
+                    "bundle": {},
+                    "steps": [],
+                    "error": "No GEMINI_API_KEY or GROQ_API_KEY configured on backend.",
+                }
+            )
+
+        errors: list[str] = []
+        for provider_name, key in attempts:
+            try:
+                if provider_name == "gemini":
+                    result = _run_gemini_server_loop(query, key)
+                else:
+                    result = _run_groq_server_loop(query, key)
+                return json.dumps(result)
+            except _LlmProviderError as exc:
+                errors.append(str(exc))
+
+        return json.dumps(
+            {
+                "used_server_llm": False,
+                "provider": "none",
+                "assistant_text": "",
+                "bundle": {},
+                "steps": [],
+                "error": "; ".join(errors),
+            }
+        )
+
+
+class _LlmProviderError(Exception):
+    """Module-private error for sanitized server-side LLM API failures."""
+
+
+_SERVER_TOOL_SPECS = [
+    {
+        "name": "check_flight_status",
+        "description": "Call this first whenever a traveler asks about a flight, route, PNR, delay, or cancellation. Parses Hinglish or English input and returns live flight status, disruption reason, and linked hotel details.",
+        "properties": {
+            "flight_query": {
+                "type": "string",
+                "description": "Natural language query, route, PNR (e.g. DEL882), or flight number (e.g. AI-505).",
+            }
+        },
+        "required": ["flight_query"],
+    },
+    {
+        "name": "find_alternate_flights",
+        "description": "Search alternate flight options on a disrupted route. Set auto_book=false if the traveler asks to compare or choose options; set auto_book=true to confirm the earliest zero-fare seat.",
+        "properties": {
+            "origin_code": {"type": "string", "description": "3-letter origin IATA code (e.g. DEL)."},
+            "destination_code": {"type": "string", "description": "3-letter destination IATA code (e.g. BLR)."},
+            "original_flight": {"type": "string", "description": "Disrupted flight number (e.g. AI-505)."},
+            "auto_book": {"type": "boolean", "description": "True to auto-confirm earliest zero-fare flight."},
+        },
+        "required": ["origin_code", "destination_code", "original_flight", "auto_book"],
+    },
+    {
+        "name": "confirm_alternate_flight",
+        "description": "Confirm a specific traveler-chosen alternate flight number (e.g. 6E-6412) and seat.",
+        "properties": {
+            "origin_code": {"type": "string", "description": "3-letter origin IATA code."},
+            "destination_code": {"type": "string", "description": "3-letter destination IATA code."},
+            "original_flight": {"type": "string", "description": "Original disrupted flight number."},
+            "selected_flight": {"type": "string", "description": "Chosen alternate flight number."},
+            "seat_number": {"type": "string", "description": "Chosen seat label (e.g. 12A (Window))."},
+        },
+        "required": ["origin_code", "destination_code", "original_flight", "selected_flight", "seat_number"],
+    },
+    {
+        "name": "update_hotel_checkin",
+        "description": "Shift linked hotel check-in to arrival_time + 45 minutes in +05:30 ISO-8601 format with late-fee waiver.",
+        "properties": {
+            "hotel_booking_id": {"type": "string", "description": "Hotel booking ID from check_flight_status."},
+            "new_checkin_time": {"type": "string", "description": "ISO-8601 +05:30 timestamp (arrival_time + 45m)."},
+            "reason": {"type": "string", "description": "Disruption reason for fee waiver."},
+        },
+        "required": ["hotel_booking_id", "new_checkin_time", "reason"],
+    },
+    {
+        "name": "reschedule_airport_cab",
+        "description": "Reschedule airport pickup cab to new landing time + 20m buffer and align hotel drop-off.",
+        "properties": {
+            "pnr": {"type": "string", "description": "Original PNR from check_flight_status."},
+            "arrival_time": {"type": "string", "description": "ISO-8601 +05:30 flight landing timestamp."},
+            "hotel_name": {"type": "string", "description": "Linked hotel name."},
+            "destination_city": {"type": "string", "description": "Destination city name."},
+        },
+        "required": ["pnr", "arrival_time", "hotel_name", "destination_city"],
+    },
+    {
+        "name": "check_downstream_conflicts",
+        "description": "Analyze downstream hotel dinner cutoff, overnight rest, and any meeting/call time mentioned by the traveler.",
+        "properties": {
+            "pnr": {"type": "string", "description": "Original PNR from check_flight_status."},
+            "original_arrival_time": {"type": "string", "description": "Original scheduled arrival ISO-8601 timestamp."},
+            "new_arrival_time": {"type": "string", "description": "Confirmed landing ISO-8601 timestamp."},
+            "user_query": {"type": "string", "description": "Exact original user message to detect any meeting/dinner times."},
+        },
+        "required": ["pnr", "original_arrival_time", "new_arrival_time", "user_query"],
+    },
+    {
+        "name": "file_delay_claim",
+        "description": "File a DGCA CAR Section 3 Series M Part IV compensation or meal-care claim for a disrupted flight.",
+        "properties": {
+            "pnr": {"type": "string", "description": "Original PNR from check_flight_status."},
+            "disrupted_flight": {"type": "string", "description": "Disrupted flight number."},
+            "claim_type": {"type": "string", "description": "CANCELLATION_COMPENSATION or DELAY_COMPENSATION."},
+            "reason": {"type": "string", "description": "Disruption reason from check_flight_status."},
+        },
+        "required": ["pnr", "disrupted_flight", "claim_type", "reason"],
+    },
+]
+
+_SERVER_SYSTEM_PROMPT = "\n".join(
+    [
+        "You are TripRescue AI, a helpful Indian flight disruption concierge.",
+        "Select and invoke ONLY the TripRescue tools needed to answer the user's request:",
+        "- If the user only asks for flight status or delay reason, call only check_flight_status.",
+        "- If the user asks to compare or choose alternate flights without booking, call check_flight_status and then find_alternate_flights with auto_book=false, then stop so they can pick a flight and seat in the receipt.",
+        "- If find_alternate_flights returns requires_approval=true and booked_flight_number is empty, stop and ask the traveler to pick a paid option in the receipt before shifting hotel, cab, conflicts, or filing the claim.",
+        "- If the user names a specific alternate flight, call confirm_alternate_flight -> update_hotel_checkin (45 minutes after arrival_time in +05:30) -> reschedule_airport_cab -> check_downstream_conflicts -> file_delay_claim.",
+        "- If the user asks to rescue or manage the whole disrupted trip (e.g. sab manage kar do), call check_flight_status -> find_alternate_flights (auto_book=true), and if booked_flight_number is non-empty proceed with update_hotel_checkin (arrival_time + 45m in +05:30) -> reschedule_airport_cab -> check_downstream_conflicts -> file_delay_claim.",
+        "Always ground your final reply strictly in tool JSON values using plain Hinglish or English with zero technical jargon.",
+    ]
+)
+
+
+def _post_json_secure(
+    url: str,
+    headers: dict[str, str],
+    payload: dict,
+    provider_label: str,
+    timeout: int = 35,
+) -> dict:
+    req = urllib.request.Request(
+        url,
+        data=json.dumps(payload).encode("utf-8"),
+        headers=headers,
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as err:
+        body = ""
+        try:
+            body = err.read().decode("utf-8", errors="ignore")[:240]
+        except Exception:
+            pass
+        if err.code in (401, 403):
+            raise _LlmProviderError(f"{provider_label} rejected API key (HTTP {err.code}).")
+        if err.code == 429:
+            raise _LlmProviderError(f"{provider_label} rate limit reached (HTTP 429).")
+        raise _LlmProviderError(f"{provider_label} HTTP {err.code}: {body or err.reason}")
+    except urllib.error.URLError as err:
+        raise _LlmProviderError(f"{provider_label} network error: {err.reason}")
+
+
+def _dispatch_internal_tool(
+    tool_name: str,
+    args: dict,
+    bundle: dict,
+    steps: list[dict],
+) -> dict:
+    step_idx = len(steps) + 1
+    step = {
+        "id": f"step-{step_idx}",
+        "methodName": tool_name,
+        "argsPreview": json.dumps(args),
+        "status": "running",
+    }
+    start = time.perf_counter()
+    try:
+        if tool_name == "check_flight_status":
+            raw = TripRescueService.check_flight_status(str(args.get("flight_query", "")))
+        elif tool_name == "find_alternate_flights":
+            raw_auto = args.get("auto_book", False)
+            auto_book_flag = (
+                raw_auto.strip().lower() in ("true", "1", "yes")
+                if isinstance(raw_auto, str)
+                else bool(raw_auto)
+            )
+            raw = TripRescueService.find_alternate_flights(
+                str(args.get("origin_code", "")),
+                str(args.get("destination_code", "")),
+                str(args.get("original_flight", "")),
+                auto_book_flag,
+            )
+        elif tool_name == "confirm_alternate_flight":
+            raw = TripRescueService.confirm_alternate_flight(
+                str(args.get("origin_code", "")),
+                str(args.get("destination_code", "")),
+                str(args.get("original_flight", "")),
+                str(args.get("selected_flight", "")),
+                str(args.get("seat_number", "")),
+            )
+        elif tool_name == "update_hotel_checkin":
+            raw = TripRescueService.update_hotel_checkin(
+                str(args.get("hotel_booking_id", "")),
+                str(args.get("new_checkin_time", "")),
+                str(args.get("reason", "")),
+            )
+        elif tool_name == "reschedule_airport_cab":
+            raw = TripRescueService.reschedule_airport_cab(
+                str(args.get("pnr", "")),
+                str(args.get("arrival_time", "")),
+                str(args.get("hotel_name", "")),
+                str(args.get("destination_city", "")),
+            )
+        elif tool_name == "check_downstream_conflicts":
+            raw = TripRescueService.check_downstream_conflicts(
+                str(args.get("pnr", "")),
+                str(args.get("original_arrival_time", "")),
+                str(args.get("new_arrival_time", "")),
+                str(args.get("user_query", "")),
+            )
+        elif tool_name == "file_delay_claim":
+            raw = TripRescueService.file_delay_claim(
+                str(args.get("pnr", "")),
+                str(args.get("disrupted_flight", "")),
+                str(args.get("claim_type", "")),
+                str(args.get("reason", "")),
+            )
+        else:
+            raise ValueError(f"Unknown tool: {tool_name}")
+
+        parsed = json.loads(raw)
+        step["status"] = "done"
+        step["durationMs"] = int(round((time.perf_counter() - start) * 1000))
+        step["result"] = parsed
+        steps.append(step)
+
+        if tool_name == "check_flight_status":
+            bundle["flightStatus"] = parsed
+        elif tool_name in ("find_alternate_flights", "confirm_alternate_flight"):
+            bundle["alternateFlight"] = parsed
+        elif tool_name == "update_hotel_checkin":
+            bundle["hotelCheckin"] = parsed
+        elif tool_name == "reschedule_airport_cab":
+            bundle["cabReschedule"] = parsed
+        elif tool_name == "check_downstream_conflicts":
+            bundle["downstreamConflicts"] = parsed
+        elif tool_name == "file_delay_claim":
+            bundle["delayClaim"] = parsed
+
+        return parsed
+    except Exception as exc:
+        step["status"] = "error"
+        step["durationMs"] = int(round((time.perf_counter() - start) * 1000))
+        step["error"] = str(exc)
+        steps.append(step)
+        return {"error": str(exc)}
+
+
+def _build_gemini_tool_declarations() -> list[dict]:
+    type_map = {"string": "STRING", "boolean": "BOOLEAN", "integer": "INTEGER", "number": "NUMBER"}
+    declarations: list[dict] = []
+    for spec in _SERVER_TOOL_SPECS:
+        props = {
+            k: {"type": type_map.get(v["type"], "STRING"), "description": v["description"]}
+            for k, v in spec["properties"].items()
+        }
+        declarations.append(
+            {
+                "name": spec["name"],
+                "description": spec["description"],
+                "parameters": {
+                    "type": "OBJECT",
+                    "properties": props,
+                    "required": spec["required"],
+                },
+            }
+        )
+    return declarations
+
+
+def _run_gemini_single_model(user_query: str, api_key: str, model_id: str) -> dict:
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_id}:generateContent"
+    headers = {"Content-Type": "application/json", "x-goog-api-key": api_key}
+    tools_cfg = [{"functionDeclarations": _build_gemini_tool_declarations()}]
+    contents: list[dict] = [{"role": "user", "parts": [{"text": user_query}]}]
+
+    bundle: dict = {}
+    steps: list[dict] = []
+    final_text = ""
+
+    for _ in range(8):
+        data = _post_json_secure(
+            url,
+            headers,
+            {
+                "systemInstruction": {"parts": [{"text": _SERVER_SYSTEM_PROMPT}]},
+                "contents": contents,
+                "tools": tools_cfg,
+            },
+            "Gemini",
+        )
+        candidates = data.get("candidates") or []
+        if not candidates:
+            break
+        model_content = candidates[0].get("content") or {}
+        parts = model_content.get("parts") or []
+
+        text_chunks = [p.get("text", "").strip() for p in parts if p.get("text")]
+        if text_chunks:
+            final_text = "\n\n".join(text_chunks)
+
+        fn_calls = [p["functionCall"] for p in parts if "functionCall" in p]
+        if not fn_calls:
+            break
+
+        contents.append({"role": "model", "parts": parts})
+        resp_parts: list[dict] = []
+        for fc in fn_calls:
+            fn_name = str(fc.get("name", ""))
+            fn_args = fc.get("args") if isinstance(fc.get("args"), dict) else {}
+            tool_out = _dispatch_internal_tool(fn_name, fn_args, bundle, steps)
+            resp_parts.append(
+                {
+                    "functionResponse": {
+                        "name": fn_name,
+                        "response": tool_out if isinstance(tool_out, dict) else {"result": tool_out},
+                    }
+                }
+            )
+        contents.append({"role": "user", "parts": resp_parts})
+
+    return {
+        "used_server_llm": True,
+        "provider": "gemini-2-5-flash",
+        "model": model_id,
+        "assistant_text": final_text,
+        "bundle": bundle,
+        "steps": steps,
+        "error": "",
+    }
+
+
+def _run_gemini_server_loop(user_query: str, api_key: str) -> dict:
+    errors: list[str] = []
+    for model_id in ("gemini-2.5-flash", "gemini-2.5-flash-lite"):
+        try:
+            return _run_gemini_single_model(user_query, api_key, model_id)
+        except _LlmProviderError as exc:
+            err_text = str(exc)
+            errors.append(f"{model_id}: {err_text}")
+            if "HTTP 503" in err_text or "HTTP 429" in err_text or "HTTP 404" in err_text:
+                continue
+            raise
+    raise _LlmProviderError("; ".join(errors) or "No Gemini models available.")
+
+
+_DEFAULT_GROQ_MODELS = (
+    "openai/gpt-oss-120b",
+    "openai/gpt-oss-20b",
+    "llama-3.3-70b-versatile",
+)
+
+_GROQ_SYSTEM_PROMPT = "\n".join(
+    [
+        "You are TripRescue AI (Indian flight disruption concierge).",
+        "IMPORTANT: check_flight_status resolves city routes like 'Delhi se Bangalore' directly to active PNRs in the booking DB - NEVER ask for a flight number or PNR first. Always call check_flight_status(flight_query=<full user message>) on turn 1.",
+        "After check_flight_status:",
+        "- Status only -> stop and reply.",
+        "- Compare/choose options -> call find_alternate_flights(auto_book=false) and stop.",
+        "- Specific alternate flight -> confirm_alternate_flight, then invoke ALL FOUR downstream tools: update_hotel_checkin(arrival_time+45m +05:30), reschedule_airport_cab, check_downstream_conflicts, and file_delay_claim.",
+        "- Full rescue (e.g. sab manage kar do) -> find_alternate_flights(auto_book=true); if booked_flight_number set, invoke ALL FOUR downstream tools: update_hotel_checkin(arrival_time+45m +05:30), reschedule_airport_cab, check_downstream_conflicts, and file_delay_claim; if requires_approval=true and empty booked_flight_number, stop and ask traveler to pick in receipt.",
+        "Reply in plain Hinglish or English using exact tool facts.",
+    ]
+)
+
+_GROQ_SHORT_DESCRIPTIONS = {
+    "check_flight_status": "Look up flight/PNR/route disruption, reason, and linked hotel.",
+    "find_alternate_flights": "Find alternates; auto_book=false to compare, true for earliest zero-fare seat.",
+    "confirm_alternate_flight": "Confirm chosen alternate flight and seat.",
+    "update_hotel_checkin": "Update hotel check-in to arrival_time+45m (+05:30) with fee waiver.",
+    "reschedule_airport_cab": "Reschedule pickup cab to arrival_time+20m.",
+    "check_downstream_conflicts": "Always check late dinner cutoff, overnight rest, and meetings after rebooking.",
+    "file_delay_claim": "File DGCA compensation or meal-care claim.",
+}
+
+
+def _resolve_groq_models() -> list[str]:
+    override = os.environ.get("GROQ_MODEL", "").strip()
+    candidates: list[str] = []
+    for m in [override, *_DEFAULT_GROQ_MODELS]:
+        if m and m not in candidates:
+            candidates.append(m)
+    return candidates
+
+
+def _compact_tool_result_for_llm(tool_name: str, parsed: dict) -> dict:
+    """Keep essential fields for next tool calls while trimming verbose UI lists for Groq TPM budgets."""
+    if not isinstance(parsed, dict) or "error" in parsed:
+        return parsed
+    if tool_name == "check_flight_status":
+        keys = (
+            "found", "pnr", "flight_number", "airline", "origin_code", "destination_code",
+            "destination_city", "scheduled_arrival", "status", "delay_minutes", "reason",
+            "passenger_name", "hotel_name", "hotel_booking_id",
+        )
+        return {k: parsed[k] for k in keys if k in parsed}
+    if tool_name in ("find_alternate_flights", "confirm_alternate_flight"):
+        keys = (
+            "success", "booked_flight_number", "booked_airline", "departure_time",
+            "arrival_time", "seat_number", "new_pnr", "fare_difference_inr",
+            "requires_approval",
+        )
+        compact = {k: parsed[k] for k in keys if k in parsed}
+        if not parsed.get("booked_flight_number") and isinstance(parsed.get("options"), list):
+            compact["options"] = [
+                {
+                    "flight_number": opt.get("flight_number"),
+                    "departure_time": opt.get("departure_time"),
+                    "arrival_time": opt.get("arrival_time"),
+                    "fare_difference_inr": opt.get("fare_difference_inr"),
+                }
+                for opt in parsed["options"][:3]
+                if isinstance(opt, dict)
+            ]
+        return compact
+    if tool_name == "update_hotel_checkin":
+        keys = ("success", "hotel_booking_id", "hotel_name", "updated_checkin", "late_checkin_fee_waived", "confirmation_code")
+        return {k: parsed[k] for k in keys if k in parsed}
+    if tool_name == "reschedule_airport_cab":
+        keys = ("success", "cab_booking_id", "pickup_time", "estimated_hotel_arrival")
+        return {k: parsed[k] for k in keys if k in parsed}
+    if tool_name == "check_downstream_conflicts":
+        compact = {
+            k: parsed[k]
+            for k in ("success", "arrival_shift_minutes", "conflict_count")
+            if k in parsed
+        }
+        if isinstance(parsed.get("conflicts"), list):
+            compact["conflicts"] = [
+                {"title": c.get("title"), "severity": c.get("severity")}
+                for c in parsed["conflicts"]
+                if isinstance(c, dict)
+            ]
+        return compact
+    if tool_name == "file_delay_claim":
+        keys = ("success", "claim_id", "eligible_amount_inr", "meal_voucher_inr", "status")
+        return {k: parsed[k] for k in keys if k in parsed}
+    return parsed
+
+
+def _run_groq_single_model(user_query: str, api_key: str, model_id: str) -> dict:
+    url = "https://api.groq.com/openai/v1/chat/completions"
+    headers = {
+        "Content-Type": "application/json",
+        "Authorization": f"Bearer {api_key}",
+        "User-Agent": "TripRescueAI/1.3",
+    }
+    tools_cfg = [
+        {
+            "type": "function",
+            "function": {
+                "name": spec["name"],
+                "description": _GROQ_SHORT_DESCRIPTIONS.get(spec["name"], spec["description"]),
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        k: (
+                            {"type": v["type"], "description": "Full user query, city route, PNR, or flight code."}
+                            if k == "flight_query"
+                            else {"type": v["type"]}
+                        )
+                        for k, v in spec["properties"].items()
+                    },
+                    "required": spec["required"],
+                },
+            },
+        }
+        for spec in _SERVER_TOOL_SPECS
+    ]
+    messages: list[dict] = [
+        {"role": "system", "content": _GROQ_SYSTEM_PROMPT},
+        {"role": "user", "content": user_query},
+    ]
+
+    bundle: dict = {}
+    steps: list[dict] = []
+    final_text = ""
+
+    for _ in range(8):
+        req_body: dict = {
+            "model": model_id,
+            "messages": messages,
+            "tools": tools_cfg,
+            "tool_choice": "auto",
+        }
+        if model_id.startswith("openai/gpt-oss"):
+            req_body["reasoning_effort"] = "low"
+        data = _post_json_secure(
+            url,
+            headers,
+            req_body,
+            "Groq",
+        )
+        choices = data.get("choices") or []
+        if not choices:
+            break
+        msg = choices[0].get("message") or {}
+        content_text = (msg.get("content") or "").strip()
+        if content_text:
+            final_text = content_text
+
+        tool_calls = msg.get("tool_calls") or []
+        if not tool_calls:
+            break
+
+        messages.append(
+            {
+                "role": "assistant",
+                "content": msg.get("content") or None,
+                "tool_calls": tool_calls,
+            }
+        )
+        for tc in tool_calls:
+            fn = tc.get("function") or {}
+            fn_name = str(fn.get("name", ""))
+            raw_args = fn.get("arguments") or "{}"
+            try:
+                fn_args = json.loads(raw_args) if isinstance(raw_args, str) else dict(raw_args)
+            except json.JSONDecodeError:
+                fn_args = {}
+            tool_out = _dispatch_internal_tool(fn_name, fn_args, bundle, steps)
+            compact_out = _compact_tool_result_for_llm(fn_name, tool_out)
+            messages.append(
+                {
+                    "role": "tool",
+                    "tool_call_id": tc.get("id", ""),
+                    "name": fn_name,
+                    "content": json.dumps(compact_out),
+                }
+            )
+
+    return {
+        "used_server_llm": True,
+        "provider": "groq-server",
+        "model": model_id,
+        "assistant_text": final_text,
+        "bundle": bundle,
+        "steps": steps,
+        "error": "",
+    }
+
+
+def _run_groq_server_loop(user_query: str, api_key: str) -> dict:
+    errors: list[str] = []
+    for model_id in _resolve_groq_models():
+        try:
+            return _run_groq_single_model(user_query, api_key, model_id)
+        except _LlmProviderError as exc:
+            err_text = str(exc)
+            errors.append(f"{model_id}: {err_text}")
+            if "HTTP 404" in err_text or "HTTP 429" in err_text:
+                continue
+            raise
+    raise _LlmProviderError("; ".join(errors) or "No Groq models available.")

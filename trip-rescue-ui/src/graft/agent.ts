@@ -12,14 +12,16 @@ import {
   invokeBackendTool,
   McpToolDefinition,
   RecoveryBundle,
+  ServerOrchestrationPayload,
   TraceStep,
   TransportMode,
 } from "./client";
 
-export type LlmProvider = "gemini" | "anthropic";
+export type LlmProvider = "gemini" | "groq" | "anthropic";
 export type LlmProviderPref = "auto" | LlmProvider;
 export type OrchestratorKind =
   | "gemini-2-5-flash"
+  | "groq-llama-3-3-70b"
   | "claude-opus-5-5"
   | "dynamic-mcp-planner";
 
@@ -29,8 +31,9 @@ export function detectLlmProvider(
 ): LlmProvider | null {
   const cleaned = apiKey?.trim() ?? "";
   if (!cleaned) return null;
-  if (pref === "gemini" || pref === "anthropic") return pref;
+  if (pref === "gemini" || pref === "groq" || pref === "anthropic") return pref;
   if (cleaned.startsWith("sk-ant-")) return "anthropic";
+  if (cleaned.startsWith("gsk_")) return "groq";
   if (cleaned.startsWith("AIza")) return "gemini";
   return "gemini";
 }
@@ -39,6 +42,7 @@ export interface AgentRunResult {
   assistantText: string;
   bundle?: RecoveryBundle;
   orchestrator: OrchestratorKind;
+  orchestratorModel?: string;
   discoveredTools: string[];
   steps: TraceStep[];
 }
@@ -882,10 +886,16 @@ export async function confirmUserSelectedFlight({
   };
 }
 
-async function runGeminiMcpLoop(
+const GEMINI_BROWSER_MODELS = [
+  "gemini-2.5-flash",
+  "gemini-2.5-flash-lite",
+] as const;
+
+async function runGeminiSingleModelLoop(
   userQuery: string,
   mode: TransportMode,
   apiKey: string,
+  modelId: string,
   toolsCatalog: McpToolDefinition[],
   discoveredTools: string[],
   onTraceUpdate: (steps: TraceStep[]) => void
@@ -922,7 +932,7 @@ async function runGeminiMcpLoop(
     let response;
     try {
       response = await ai.models.generateContent({
-        model: "gemini-2.5-flash",
+        model: modelId,
         contents,
         config: {
           systemInstruction: SYSTEM_PROMPT,
@@ -942,7 +952,10 @@ async function runGeminiMcpLoop(
         );
       }
       if (msg.includes("429") || msg.includes("RESOURCE_EXHAUSTED")) {
-        throw new Error("Gemini rate limit reached. Retry in a moment.");
+        throw new Error(`Gemini rate limit reached (HTTP 429) on ${modelId}.`);
+      }
+      if (msg.includes("503") || msg.includes("UNAVAILABLE")) {
+        throw new Error(`Gemini high demand (HTTP 503) on ${modelId}.`);
       }
       throw new Error(`Gemini API error: ${msg}`);
     }
@@ -1019,16 +1032,304 @@ async function runGeminiMcpLoop(
     assistantText: finalText || buildDynamicSummary(bundle),
     bundle: bundle.flightStatus?.found ? bundle : undefined,
     orchestrator: "gemini-2-5-flash",
+    orchestratorModel: modelId,
     discoveredTools,
     steps,
   };
 }
 
+async function runGeminiMcpLoop(
+  userQuery: string,
+  mode: TransportMode,
+  apiKey: string,
+  toolsCatalog: McpToolDefinition[],
+  discoveredTools: string[],
+  onTraceUpdate: (steps: TraceStep[]) => void
+): Promise<AgentRunResult> {
+  let lastErr: unknown;
+  for (const modelId of GEMINI_BROWSER_MODELS) {
+    try {
+      return await runGeminiSingleModelLoop(
+        userQuery,
+        mode,
+        apiKey,
+        modelId,
+        toolsCatalog,
+        discoveredTools,
+        onTraceUpdate
+      );
+    } catch (err) {
+      lastErr = err;
+      const msg = err instanceof Error ? err.message : String(err);
+      if (msg.includes("HTTP 503") || msg.includes("HTTP 429") || msg.includes("HTTP 404")) {
+        continue;
+      }
+      throw err;
+    }
+  }
+  throw lastErr instanceof Error ? lastErr : new Error("Gemini orchestration failed.");
+}
+
+const GROQ_BROWSER_MODELS = [
+  "openai/gpt-oss-120b",
+  "openai/gpt-oss-20b",
+  "llama-3.3-70b-versatile",
+] as const;
+
+const GROQ_BROWSER_SYSTEM_PROMPT = [
+  "You are TripRescue AI (Indian flight disruption concierge).",
+  "IMPORTANT: check_flight_status resolves city routes like 'Delhi se Bangalore' directly to active PNRs in the booking DB - NEVER ask for a flight number or PNR first. Always call check_flight_status(flight_query=<full user message>) on turn 1.",
+  "After check_flight_status:",
+  "- Status only -> stop and reply.",
+  "- Compare/choose options -> call find_alternate_flights(auto_book=false) and stop.",
+  "- Specific alternate flight -> confirm_alternate_flight, then invoke ALL FOUR downstream tools: update_hotel_checkin(arrival_time+45m +05:30), reschedule_airport_cab, check_downstream_conflicts, and file_delay_claim.",
+  "- Full rescue (e.g. sab manage kar do) -> find_alternate_flights(auto_book=true); if booked_flight_number set, invoke ALL FOUR downstream tools: update_hotel_checkin(arrival_time+45m +05:30), reschedule_airport_cab, check_downstream_conflicts, and file_delay_claim; if requires_approval=true and empty booked_flight_number, stop and ask traveler to pick in receipt.",
+  "Reply in plain Hinglish or English using exact tool facts.",
+].join("\n");
+
+function compactToolResultForGroq(toolName: string, result: unknown): unknown {
+  if (!result || typeof result !== "object" || Array.isArray(result)) return result;
+  const r = result as Record<string, unknown>;
+  if ("error" in r) return r;
+  const pick = (keys: string[]) => {
+    const out: Record<string, unknown> = {};
+    for (const k of keys) {
+      if (k in r) out[k] = r[k];
+    }
+    return out;
+  };
+  if (toolName === "check_flight_status") {
+    return pick([
+      "found", "pnr", "flight_number", "airline", "origin_code", "destination_code",
+      "destination_city", "scheduled_arrival", "status", "delay_minutes", "reason",
+      "passenger_name", "hotel_name", "hotel_booking_id", "summary",
+    ]);
+  }
+  if (toolName === "find_alternate_flights" || toolName === "confirm_alternate_flight") {
+    const out = pick([
+      "success", "booked_flight_number", "booked_airline", "departure_time",
+      "arrival_time", "seat_number", "new_pnr", "fare_difference_inr",
+      "requires_approval", "summary",
+    ]);
+    if (!r.booked_flight_number && Array.isArray(r.options)) {
+      out.options = r.options.slice(0, 3).map((o) => {
+        const opt = o as Record<string, unknown>;
+        return {
+          flight_number: opt.flight_number,
+          departure_time: opt.departure_time,
+          arrival_time: opt.arrival_time,
+          fare_difference_inr: opt.fare_difference_inr,
+        };
+      });
+    }
+    return out;
+  }
+  if (toolName === "update_hotel_checkin") {
+    return pick(["success", "hotel_booking_id", "hotel_name", "updated_checkin", "late_checkin_fee_waived", "confirmation_code", "summary"]);
+  }
+  if (toolName === "reschedule_airport_cab") {
+    return pick(["success", "cab_booking_id", "pickup_time", "estimated_hotel_arrival", "summary"]);
+  }
+  if (toolName === "check_downstream_conflicts") {
+    const out = pick(["success", "arrival_shift_minutes", "conflict_count", "summary"]);
+    if (Array.isArray(r.conflicts)) {
+      out.conflicts = r.conflicts.map((c) => {
+        const item = c as Record<string, unknown>;
+        return { title: item.title, severity: item.severity };
+      });
+    }
+    return out;
+  }
+  if (toolName === "file_delay_claim") {
+    return pick(["success", "claim_id", "eligible_amount_inr", "meal_voucher_inr", "status", "summary"]);
+  }
+  return r;
+}
+
+async function runGroqSingleModelLoop(
+  userQuery: string,
+  mode: TransportMode,
+  apiKey: string,
+  modelId: string,
+  toolsCatalog: McpToolDefinition[],
+  discoveredTools: string[],
+  onTraceUpdate: (steps: TraceStep[]) => void
+): Promise<AgentRunResult> {
+  const groqTools = toolsCatalog.map((tool) => ({
+    type: "function" as const,
+    function: {
+      name: tool.name,
+      description: tool.description,
+      parameters: {
+        type: "object",
+        properties: tool.inputSchema.properties ?? {},
+        ...(tool.inputSchema.required
+          ? { required: tool.inputSchema.required }
+          : {}),
+      },
+    },
+  }));
+
+  const steps: TraceStep[] = [];
+  const emit = () => onTraceUpdate(steps.map((s) => ({ ...s })));
+  emit();
+
+  const bundle: RecoveryBundle = { transportMode: mode };
+  const messages: Array<Record<string, unknown>> = [
+    { role: "system", content: GROQ_BROWSER_SYSTEM_PROMPT },
+    { role: "user", content: userQuery },
+  ];
+
+  let finalText = "";
+  const maxTurns = 8;
+
+  for (let turn = 0; turn < maxTurns; turn++) {
+    const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${apiKey}`,
+      },
+      body: JSON.stringify({
+        model: modelId,
+        ...(modelId.startsWith("openai/gpt-oss")
+          ? { reasoning_effort: "low" }
+          : {}),
+        messages,
+        tools: groqTools,
+        tool_choice: "auto",
+      }),
+    });
+
+    if (!res.ok) {
+      if (res.status === 401 || res.status === 403) {
+        throw new Error("Groq API key rejected. Check or clear your Groq key in Settings.");
+      }
+      if (res.status === 429) {
+        throw new Error(`Groq rate limit reached (HTTP 429) on ${modelId}.`);
+      }
+      throw new Error(`Groq API error (HTTP ${res.status}) on ${modelId}.`);
+    }
+
+    const data = (await res.json()) as {
+      choices?: Array<{
+        message?: {
+          content?: string | null;
+          tool_calls?: Array<{
+            id: string;
+            function?: { name?: string; arguments?: string };
+          }>;
+        };
+      }>;
+    };
+
+    const msg = data.choices?.[0]?.message;
+    if (!msg) break;
+    if (msg.content?.trim()) {
+      finalText = msg.content.trim();
+    }
+
+    const toolCalls = msg.tool_calls ?? [];
+    if (toolCalls.length === 0) break;
+
+    messages.push({
+      role: "assistant",
+      content: msg.content ?? null,
+      tool_calls: toolCalls,
+    });
+    for (const tc of toolCalls) {
+      const toolName = tc.function?.name ?? "";
+      let args: Record<string, unknown> = {};
+      try {
+        args = tc.function?.arguments
+          ? (JSON.parse(tc.function.arguments) as Record<string, unknown>)
+          : {};
+      } catch {
+        args = {};
+      }
+
+      const stepIndex = steps.length;
+      steps.push({
+        id: `step-${stepIndex + 1}`,
+        methodName: toolName,
+        argsPreview: JSON.stringify(args),
+        status: "running",
+      });
+      emit();
+
+      const start = performance.now();
+      try {
+        const result = await invokeBackendTool(mode, toolName, args);
+        steps[stepIndex].status = "done";
+        steps[stepIndex].durationMs = Math.round(performance.now() - start);
+        steps[stepIndex].result = result;
+        emit();
+
+        recordToolOutput(bundle, toolName, result);
+        messages.push({
+          role: "tool",
+          tool_call_id: tc.id,
+          name: toolName,
+          content: JSON.stringify(compactToolResultForGroq(toolName, result)),
+        });
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        steps[stepIndex].status = "error";
+        steps[stepIndex].durationMs = Math.round(performance.now() - start);
+        steps[stepIndex].error = message;
+        emit();
+        throw err;
+      }
+    }
+  }
+
+  return {
+    assistantText: finalText || buildDynamicSummary(bundle),
+    bundle: bundle.flightStatus?.found ? bundle : undefined,
+    orchestrator: "groq-llama-3-3-70b",
+    orchestratorModel: modelId,
+    discoveredTools,
+    steps,
+  };
+}
+
+async function runGroqMcpLoop(
+  userQuery: string,
+  mode: TransportMode,
+  apiKey: string,
+  toolsCatalog: McpToolDefinition[],
+  discoveredTools: string[],
+  onTraceUpdate: (steps: TraceStep[]) => void
+): Promise<AgentRunResult> {
+  let lastErr: unknown;
+  for (const modelId of GROQ_BROWSER_MODELS) {
+    try {
+      return await runGroqSingleModelLoop(
+        userQuery,
+        mode,
+        apiKey,
+        modelId,
+        toolsCatalog,
+        discoveredTools,
+        onTraceUpdate
+      );
+    } catch (err) {
+      lastErr = err;
+      const msg = err instanceof Error ? err.message : String(err);
+      if (msg.includes("HTTP 404") || msg.includes("HTTP 429")) {
+        continue;
+      }
+      throw err;
+    }
+  }
+  throw lastErr instanceof Error ? lastErr : new Error("Groq orchestration failed.");
+}
+
 /**
  * Execute a user query dynamically:
- * - Discovers live MCP tool schemas (`tools/list`) when using MCP HTTP.
- * - Uses Gemini (`gemini-2.5-flash`) or Claude (`claude-opus-5-5`) tool calling when an API key is provided.
- * - Falls back automatically to the zero-key Dynamic MCP Intent Planner otherwise.
+ * 1. If a browser-tab key (Gemini/Groq/Claude) or VITE_* override is present, runs directly.
+ * 2. Otherwise delegates to server-side `.env` orchestration (Gemini 2.5 Flash -> Groq Llama 3.3 70B).
+ * 3. Falls back automatically to the built-in zero-key intent planner if no keys succeed.
  */
 export async function runDynamicTripRescue(
   userQuery: string,
@@ -1042,12 +1343,24 @@ export async function runDynamicTripRescue(
     llmApiKey === null
       ? ""
       : (import.meta.env.VITE_GEMINI_API_KEY ?? "").trim() ||
-        (import.meta.env.VITE_ANTHROPIC_API_KEY ?? "").trim();
+      (import.meta.env.VITE_GROQ_API_KEY ?? "").trim() ||
+      (import.meta.env.VITE_ANTHROPIC_API_KEY ?? "").trim();
   const trimmedKey = (llmApiKey ?? "").trim() || envFallbackKey;
   const provider = detectLlmProvider(trimmedKey, preferredProvider);
 
   if (trimmedKey && provider === "anthropic") {
     return runClaudeMcpLoop(
+      userQuery,
+      mode,
+      trimmedKey,
+      tools,
+      discoveredTools,
+      onTraceUpdate
+    );
+  }
+
+  if (trimmedKey && provider === "groq") {
+    return runGroqMcpLoop(
       userQuery,
       mode,
       trimmedKey,
@@ -1066,6 +1379,64 @@ export async function runDynamicTripRescue(
       discoveredTools,
       onTraceUpdate
     );
+  }
+
+  // Try secure server-side .env keys (GEMINI_API_KEY / GROQ_API_KEY) unless fallback was forced.
+  if (llmApiKey !== null && preferredProvider !== "anthropic") {
+    try {
+      onTraceUpdate([
+        {
+          id: "server-orch-1",
+          methodName: "orchestrate_trip_rescue",
+          argsPreview: JSON.stringify({
+            user_query: userQuery,
+            preferred_provider: preferredProvider,
+          }),
+          status: "running",
+        },
+      ]);
+      const serverRes = (await invokeBackendTool(
+        mode,
+        "orchestrate_trip_rescue",
+        {
+          user_query: userQuery,
+          preferred_provider: preferredProvider,
+        }
+      )) as ServerOrchestrationPayload;
+
+      if (serverRes.used_server_llm) {
+        const mappedSteps = (serverRes.steps ?? []).map((s, idx) => ({
+          ...s,
+          id: s.id || `step-${idx + 1}`,
+        }));
+        onTraceUpdate(mappedSteps);
+
+        const serverBundle: RecoveryBundle | undefined = serverRes.bundle
+          ?.flightStatus?.found
+          ? {
+            ...serverRes.bundle,
+            transportMode: mode,
+          }
+          : undefined;
+
+        const kind: OrchestratorKind = serverRes.provider?.startsWith("groq")
+          ? "groq-llama-3-3-70b"
+          : "gemini-2-5-flash";
+
+        return {
+          assistantText:
+            serverRes.assistant_text ||
+            (serverBundle ? buildDynamicSummary(serverBundle) : ""),
+          bundle: serverBundle,
+          orchestrator: kind,
+          orchestratorModel: serverRes.model,
+          discoveredTools,
+          steps: mappedSteps,
+        };
+      }
+    } catch {
+      // Fall back cleanly to built-in zero-key intent planner.
+    }
   }
 
   return runDynamicIntentPlanner(

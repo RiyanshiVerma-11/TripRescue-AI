@@ -137,6 +137,24 @@ export interface LiveUgmSummary {
   methods: LiveUgmMethodInfo[];
 }
 
+export interface AiCapabilitiesPayload {
+  gemini_configured: boolean;
+  groq_configured: boolean;
+  gemini_model: string;
+  groq_model: string;
+  default_provider: string;
+}
+
+export interface ServerOrchestrationPayload {
+  used_server_llm: boolean;
+  provider: string;
+  model?: string;
+  assistant_text: string;
+  bundle: Partial<RecoveryBundle>;
+  steps: TraceStep[];
+  error: string;
+}
+
 export interface TraceStep {
   id: string;
   methodName: string;
@@ -389,9 +407,31 @@ export async function invokeBackendTool(
       );
       return parseBackendJson(raw);
     }
+    case "get_ai_capabilities": {
+      const raw = await TripRescueService.getAiCapabilities();
+      return parseBackendJson(raw);
+    }
+    case "orchestrate_trip_rescue": {
+      const raw = await TripRescueService.orchestrateTripRescue(
+        String(args.user_query ?? ""),
+        String(args.preferred_provider ?? "auto")
+      );
+      return parseBackendJson(raw);
+    }
     default:
       throw new Error(`Unknown TripRescue tool: ${toolName}`);
   }
+}
+
+/** Query which server-side LLM providers (.env) are configured without exposing keys. */
+export async function fetchServerAiCapabilities(
+  mode: TransportMode
+): Promise<AiCapabilitiesPayload> {
+  return (await invokeBackendTool(
+    mode,
+    "get_ai_capabilities",
+    {}
+  )) as AiCapabilitiesPayload;
 }
 
 /** Check whether the gateway HTTP status route responds OK. */

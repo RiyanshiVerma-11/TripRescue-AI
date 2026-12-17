@@ -8,6 +8,10 @@ services:
     envVars:
       - key: GC_PROJECT_KEY
         sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GROQ_API_KEY
+        sync: false
 
   - type: web
     name: trip-rescue-ui

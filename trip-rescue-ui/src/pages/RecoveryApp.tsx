@@ -39,8 +39,10 @@ import {
 } from "lucide-react";
 import { useVoiceRescue } from "../hooks/useVoiceRescue";
 import {
+  AiCapabilitiesPayload,
   checkGatewayHealth,
   computeCheckinWindow,
+  fetchServerAiCapabilities,
   GRAFT_GATEWAY_LABEL,
   GRAFT_MCP_URL,
   GRAFT_VISION_URL,
@@ -75,6 +77,7 @@ interface ChatMessage {
   historyId?: string;
   sourceQuery?: string;
   orchestrator?: OrchestratorKind;
+  orchestratorModel?: string;
   toolsUsedCount?: number;
   isError?: boolean;
   retryQuery?: string;
@@ -202,7 +205,10 @@ export function RecoveryApp({
     "reschedule_airport_cab",
     "check_downstream_conflicts",
     "file_delay_claim",
+    "get_ai_capabilities",
+    "orchestrate_trip_rescue",
   ]);
+  const [serverAi, setServerAi] = useState<AiCapabilitiesPayload | null>(null);
   const [expandedJson, setExpandedJson] = useState<Record<string, boolean>>({});
   const [expandedOptions, setExpandedOptions] = useState<Record<string, boolean>>({});
   const [expandedDgca, setExpandedDgca] = useState<Record<string, boolean>>({});
@@ -234,7 +240,7 @@ export function RecoveryApp({
   const [llmProviderPref, setLlmProviderPref] = useState<LlmProviderPref>(() => {
     try {
       const saved = sessionStorage.getItem(LLM_PROVIDER_STORAGE);
-      if (saved === "gemini" || saved === "anthropic" || saved === "auto") {
+      if (saved === "gemini" || saved === "groq" || saved === "anthropic" || saved === "auto") {
         return saved;
       }
     } catch {
@@ -309,10 +315,32 @@ export function RecoveryApp({
     chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages, busy]);
 
+  useEffect(() => {
+    let active = true;
+    void fetchServerAiCapabilities(mode)
+      .then((cap) => {
+        if (active) setServerAi(cap);
+      })
+      .catch(() => {
+        if (active) setServerAi(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [mode, gatewayUp]);
+
   async function refreshGatewayHealth() {
     setCheckingHealth(true);
     const up = await checkGatewayHealth();
     onGatewayStatusChange(up);
+    if (up) {
+      try {
+        const cap = await fetchServerAiCapabilities(mode);
+        setServerAi(cap);
+      } catch {
+        setServerAi(null);
+      }
+    }
     setCheckingHealth(false);
   }
 
@@ -410,6 +438,7 @@ export function RecoveryApp({
         historyId: historyRecordId,
         sourceQuery: trimmed,
         orchestrator: result.orchestrator,
+        orchestratorModel: result.orchestratorModel,
         toolsUsedCount: result.steps.length,
       };
       setMessages((prev) => [...prev, assistantMsg]);
@@ -433,6 +462,7 @@ export function RecoveryApp({
       const detail = err instanceof Error ? err.message : String(err);
       const isLlmAuthOrApi =
         detail.includes("Gemini") ||
+        detail.includes("Groq") ||
         detail.includes("Anthropic") ||
         detail.includes("Claude") ||
         detail.includes("API key");
@@ -618,16 +648,35 @@ export function RecoveryApp({
   const hasUserMessages = messages.some((m) => m.role === "user");
   const envLlmKey =
     (import.meta.env.VITE_GEMINI_API_KEY ?? "").trim() ||
+    (import.meta.env.VITE_GROQ_API_KEY ?? "").trim() ||
     (import.meta.env.VITE_ANTHROPIC_API_KEY ?? "").trim();
   const activeKey = llmKey.trim() || envLlmKey;
   const activeProvider = detectLlmProvider(activeKey, llmProviderPref);
-  const hasLlmKey = Boolean(activeProvider);
+  const hasServerAi = Boolean(
+    serverAi?.gemini_configured || serverAi?.groq_configured
+  );
+  const hasLlmKey = Boolean(activeProvider) || hasServerAi;
+  const serverGroqLabel = serverAi?.groq_model
+    ? `Groq · ${serverAi.groq_model} (Server)`
+    : "Groq (Server)";
+  const serverModelLabel =
+    llmProviderPref === "groq" && serverAi?.groq_configured
+      ? serverGroqLabel
+      : serverAi?.gemini_configured && serverAi?.groq_configured
+        ? "Gemini + Groq (Server .env)"
+        : serverAi?.gemini_configured
+          ? "Gemini 2.5 Flash (Server)"
+          : serverAi?.groq_configured
+            ? serverGroqLabel
+            : "Auto Planner (Zero-Key)";
   const activeModelLabel =
     activeProvider === "gemini"
       ? "Gemini 2.5 Flash"
-      : activeProvider === "anthropic"
-        ? "Claude Opus 5.5"
-        : "Auto Planner (Zero-Key)";
+      : activeProvider === "groq"
+        ? `Groq · ${serverAi?.groq_model || "gpt-oss-120b"}`
+        : activeProvider === "anthropic"
+          ? "Claude Opus 5.5"
+          : serverModelLabel;
 
   return (
     <div className="app-shell">
@@ -839,7 +888,7 @@ export function RecoveryApp({
                   </div>
                 </div>
 
-                {/* Planner Mode & Gemini / Anthropic Key */}
+                {/* Planner Mode & Server/Browser Keys */}
                 <div className="settings-group">
                   <div className="settings-group-head">
                     <span className="settings-group-label">AI Planner</span>
@@ -848,40 +897,52 @@ export function RecoveryApp({
                       <span>{activeModelLabel}</span>
                     </span>
                   </div>
+                  <div className="server-ai-status-box">
+                    <span>Server .env:</span>
+                    <span className="mono">
+                      Gemini {serverAi?.gemini_configured ? "Ready" : "Off"} · Groq{" "}
+                      {serverAi?.groq_configured ? "Ready" : "Off"}
+                    </span>
+                  </div>
                   <p className="key-popover-copy">
-                    Optional <strong>Gemini</strong> (<code>AIza...</code>) or{" "}
-                    <strong>Claude</strong> (<code>sk-ant-...</code>) key enables
-                    live LLM tool calling. Saved only in tab{" "}
-                    <code>sessionStorage</code>.
+                    Uses backend <code>.env</code> keys automatically when set.
+                    Optional tab override accepts{" "}
+                    <strong>Gemini</strong> (<code>AIza...</code>),{" "}
+                    <strong>Groq</strong> (<code>gsk_...</code>), or{" "}
+                    <strong>Claude</strong> (<code>sk-ant-...</code>).
                   </p>
                   <div
                     className="provider-pref-row"
                     role="group"
                     aria-label="LLM provider preference"
                   >
-                    {(["auto", "gemini", "anthropic"] as const).map((pref) => (
-                      <button
-                        key={pref}
-                        type="button"
-                        className={`provider-pref-btn ${
-                          llmProviderPref === pref ? "active" : ""
-                        }`}
-                        onClick={() => {
-                          setLlmProviderPref(pref);
-                          try {
-                            sessionStorage.setItem(LLM_PROVIDER_STORAGE, pref);
-                          } catch {
-                            // Ignore storage errors.
-                          }
-                        }}
-                      >
-                        {pref === "auto"
-                          ? "Auto-detect"
-                          : pref === "gemini"
-                            ? "Gemini"
-                            : "Claude"}
-                      </button>
-                    ))}
+                    {(["auto", "gemini", "groq", "anthropic"] as const).map(
+                      (pref) => (
+                        <button
+                          key={pref}
+                          type="button"
+                          className={`provider-pref-btn ${
+                            llmProviderPref === pref ? "active" : ""
+                          }`}
+                          onClick={() => {
+                            setLlmProviderPref(pref);
+                            try {
+                              sessionStorage.setItem(LLM_PROVIDER_STORAGE, pref);
+                            } catch {
+                              // Ignore storage errors.
+                            }
+                          }}
+                        >
+                          {pref === "auto"
+                            ? "Auto"
+                            : pref === "gemini"
+                              ? "Gemini"
+                              : pref === "groq"
+                                ? "Groq"
+                                : "Claude"}
+                        </button>
+                      )
+                    )}
                   </div>
                   <form onSubmit={saveLlmKey} className="key-popover-form">
                     <div className="key-input-wrap">
@@ -891,7 +952,7 @@ export function RecoveryApp({
                         className="key-popover-input"
                         value={keyDraft}
                         onChange={(e) => setKeyDraft(e.target.value)}
-                        placeholder="AIza... (Gemini) or sk-ant-... (Claude)"
+                        placeholder="AIza... (Gemini), gsk_... (Groq), sk-ant-..."
                         autoComplete="off"
                       />
                     </div>
@@ -1070,10 +1131,16 @@ export function RecoveryApp({
                           {msg.orchestrator && (
                             <span className="orchestrator-pill mono">
                               {msg.orchestrator === "gemini-2-5-flash"
-                                ? "Gemini 2.5 Flash"
-                                : msg.orchestrator === "claude-opus-5-5"
-                                  ? "Claude Opus 5.5"
-                                  : "Auto Planner"}
+                                ? msg.orchestratorModel === "gemini-2.5-flash-lite"
+                                  ? "Gemini 2.5 Flash-Lite"
+                                  : "Gemini 2.5 Flash"
+                                : msg.orchestrator === "groq-llama-3-3-70b"
+                                  ? msg.orchestratorModel
+                                    ? `Groq · ${msg.orchestratorModel}`
+                                    : "Groq"
+                                  : msg.orchestrator === "claude-opus-5-5"
+                                    ? "Claude Opus 5.5"
+                                    : "Auto Planner"}
                               {typeof msg.toolsUsedCount === "number"
                                 ? ` · ${msg.toolsUsedCount} tool${
                                     msg.toolsUsedCount === 1 ? "" : "s"
