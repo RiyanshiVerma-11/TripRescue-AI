@@ -1,4 +1,4 @@
-import { FormEvent, useState } from "react";
+import { FormEvent, useEffect, useRef, useState } from "react";
 import { motion } from "framer-motion";
 import {
   ArrowRight,
@@ -8,14 +8,21 @@ import {
   Check,
   ChevronDown,
   Clock,
+  Copy,
+  ExternalLink,
+  FileText,
+  Mic,
   Plane,
   ReceiptIndianRupee,
+  Scale,
   ShieldCheck,
   SlidersHorizontal,
+  Square,
   X,
 } from "lucide-react";
 import { FlightArcVisual } from "../components/FlightArcVisual";
 import { GRAFT_VISION_URL } from "../graft/client";
+import { useVoiceRescue } from "../hooks/useVoiceRescue";
 import {
   COMPARISON_ROWS,
   COVERAGE_HIGHLIGHTS,
@@ -34,6 +41,103 @@ interface LandingPageProps {
 type CalcDisruption = "cancelled" | "delayed_2h" | "delayed_3h";
 type CalcBlockTime = "short" | "medium" | "long";
 
+interface AirportSelectProps {
+  label: string;
+  value: string;
+  options: ReadonlyArray<{ code: string; city: string }>;
+  onChange: (code: string) => void;
+  ariaLabel: string;
+}
+
+function AirportSelect({
+  label,
+  value,
+  options,
+  onChange,
+  ariaLabel,
+}: AirportSelectProps) {
+  const [open, setOpen] = useState(false);
+  const wrapRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+
+    function handleOutsideClick(event: MouseEvent) {
+      if (wrapRef.current && !wrapRef.current.contains(event.target as Node)) {
+        setOpen(false);
+      }
+    }
+
+    function handleEscape(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        setOpen(false);
+      }
+    }
+
+    document.addEventListener("mousedown", handleOutsideClick);
+    document.addEventListener("keydown", handleEscape);
+    return () => {
+      document.removeEventListener("mousedown", handleOutsideClick);
+      document.removeEventListener("keydown", handleEscape);
+    };
+  }, [open]);
+
+  const activeCity =
+    options.find((opt) => opt.code === value)?.city ?? value;
+
+  return (
+    <div className="corridor-field airport-select-wrap" ref={wrapRef}>
+      <span className="corridor-field-label">{label}</span>
+      <button
+        type="button"
+        className={`airport-select-trigger ${open ? "open" : ""}`}
+        aria-label={`${ariaLabel}: ${value} ${activeCity}`}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        title={`${value} · ${activeCity}`}
+        onClick={() => setOpen((prev) => !prev)}
+      >
+        <span className="mono airport-trigger-code">{value}</span>
+        <ChevronDown
+          size={13}
+          className={`airport-trigger-chevron ${open ? "rotated" : ""}`}
+        />
+      </button>
+
+      {open && (
+        <div
+          className="airport-select-menu"
+          role="listbox"
+          aria-label={ariaLabel}
+        >
+          {options.map((opt) => {
+            const selected = opt.code === value;
+            return (
+              <button
+                key={opt.code}
+                type="button"
+                role="option"
+                aria-selected={selected}
+                className={`airport-select-option ${selected ? "selected" : ""}`}
+                onClick={() => {
+                  onChange(opt.code);
+                  setOpen(false);
+                }}
+              >
+                <span className="airport-opt-text">
+                  <strong className="mono">{opt.code}</strong>
+                  <span> · {opt.city}</span>
+                </span>
+                {selected && <Check size={13} />}
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function LandingPage({ gatewayUp, onOpenApp }: LandingPageProps) {
   const [heroInput, setHeroInput] = useState("");
   const [activeRoute, setActiveRoute] = useState<RoutePreview>(ROUTE_PREVIEWS[0]);
@@ -46,14 +150,48 @@ export function LandingPage({ gatewayUp, onOpenApp }: LandingPageProps) {
   const [calcBlockTime, setCalcBlockTime] = useState<CalcBlockTime>("long");
   const [calcFareInr, setCalcFareInr] = useState<number>(6850);
   const [calcHotelProtected, setCalcHotelProtected] = useState<boolean>(true);
+  const [escalationOpen, setEscalationOpen] = useState<boolean>(false);
+  const [copiedEscalation, setCopiedEscalation] = useState<boolean>(false);
 
   const [workbenchRoute, setWorkbenchRoute] = useState<RoutePreview>(ROUTE_PREVIEWS[0]);
   const [openFaqIndex, setOpenFaqIndex] = useState<number | null>(0);
+
+  const {
+    listening: voiceListening,
+    voiceLang,
+    setVoiceLang,
+    voiceError,
+    clearVoiceError,
+    startListening,
+    stopListening,
+  } = useVoiceRescue({
+    onInterimTranscript: (text) => setHeroInput(text),
+    onFinalTranscript: (text) => setHeroInput(text),
+  });
+
+  useEffect(() => {
+    if (!escalationOpen) return;
+    function handleEscKey(e: KeyboardEvent) {
+      if (e.key === "Escape") {
+        setEscalationOpen(false);
+      }
+    }
+    document.addEventListener("keydown", handleEscKey);
+    return () => document.removeEventListener("keydown", handleEscKey);
+  }, [escalationOpen]);
 
   function handleHeroSubmit(e: FormEvent) {
     e.preventDefault();
     const query = heroInput.trim() || activeRoute.prompt;
     onOpenApp(query);
+  }
+
+  function handleOriginChange(nextOrigin: string) {
+    setCustomOrigin(nextOrigin);
+    if (nextOrigin === customDest) {
+      const fallback = CUSTOM_CITY_OPTIONS.find((c) => c.code !== nextOrigin);
+      if (fallback) setCustomDest(fallback.code);
+    }
   }
 
   function launchCustomCorridor() {
@@ -63,18 +201,83 @@ export function LandingPage({ gatewayUp, onOpenApp }: LandingPageProps) {
     onOpenApp(`My ${orig} to ${dest} flight ${statusText}, sab manage kar do`);
   }
 
-  // Compute live DGCA estimate from user controls
+  // Compute live DGCA estimate aligned with CAR Section 3, Series M, Part IV
   const baseCap =
     calcBlockTime === "short" ? 5000 : calcBlockTime === "medium" ? 7500 : 10000;
   const estimatedCompensation =
     calcDisruption === "cancelled"
-      ? Math.min(baseCap, Math.max(5000, Math.round(calcFareInr * 1.1)))
+      ? Math.min(baseCap, calcFareInr)
+      : 0;
+  const mealVoucher = 500;
+  const totalBenefit = estimatedCompensation + mealVoucher;
+
+  const disruptionLabel =
+    calcDisruption === "cancelled"
+      ? "Flight cancelled (< 24h notice)"
       : calcDisruption === "delayed_3h"
-        ? 4000
-        : 0;
-  const mealVoucher = calcDisruption === "delayed_2h" ? 500 : 500;
-  const hotelSavedEstimate = calcHotelProtected ? 2200 : 0;
-  const totalBenefit = estimatedCompensation + mealVoucher + hotelSavedEstimate;
+        ? "Delayed 3+ hours"
+        : "Delayed 2-3 hours";
+
+  const blockLabel =
+    calcBlockTime === "short"
+      ? "Up to 1 hour"
+      : calcBlockTime === "medium"
+        ? "1 to 2 hours"
+        : "Over 2 hours";
+
+  const dynamicRuleSummary =
+    calcDisruption === "cancelled"
+      ? calcBlockTime === "short"
+        ? `<24h notice + <=1h block time = up to INR 5,000 cap (100% fare limit) + meal voucher`
+        : calcBlockTime === "medium"
+          ? `<24h notice + 1-2h block time = up to INR 7,500 cap (100% fare limit) + meal voucher`
+          : `<24h notice + >2h block time = up to INR 10,000 cap (100% of INR ${calcFareInr.toLocaleString("en-IN")} fare) + meal voucher`
+      : calcDisruption === "delayed_3h"
+        ? `3+ hour departure delay = free alternate routing or INR ${calcFareInr.toLocaleString("en-IN")} full refund + INR 500 meal care`
+        : `2-3 hour delay = complimentary airport refreshment / meal voucher (INR 500)`;
+
+  const escalationDraftText = [
+    `Subject: Statutory Compensation & Disruption Grievance under DGCA CAR Section 3, Series M, Part IV`,
+    ``,
+    `To: Nodal Officer / Appellate Authority (Airline Customer Relations & AirSewa Grievance Cell),`,
+    ``,
+    `I am filing a formal passenger grievance regarding severe flight disruption on my booking:`,
+    `- Disruption Type: ${disruptionLabel}`,
+    `- Scheduled Flight Block Time: ${blockLabel}`,
+    `- Original Ticket Fare Paid: INR ${calcFareInr.toLocaleString("en-IN")}`,
+    `- Applicable Regulation: DGCA Civil Aviation Requirements (CAR), Section 3 - Air Transport, Series 'M', Part IV`,
+    ``,
+    `Statutory Entitlements Requested:`,
+    `1. Statutory DGCA compensation amount: INR ${estimatedCompensation.toLocaleString("en-IN")}`,
+    `2. Complimentary airport meals & refreshments voucher: INR ${mealVoucher}`,
+    `3. Alternate flight rebooking at zero fare difference (or full refund per passenger election)`,
+    calcHotelProtected
+      ? `4. Downstream hotel late check-in fee waiver acknowledgment (room held without late penalty)`
+      : `4. Written confirmation of disruption cause and operational log for insurance filing`,
+    ``,
+    `Per DGCA CAR guidelines, please process the statutory payout / voucher confirmation within 7 business days and share the grievance reference number.`,
+    ``,
+    `Submitted via TripRescue AI Pre-Filing Assistant`,
+    `Reference Portal: https://airsewa.gov.in/`,
+  ].join("\n");
+
+  async function handleCopyEscalationDraft() {
+    try {
+      await navigator.clipboard.writeText(escalationDraftText);
+    } catch {
+      const helper = document.createElement("textarea");
+      helper.value = escalationDraftText;
+      helper.setAttribute("readonly", "");
+      helper.style.position = "absolute";
+      helper.style.left = "-9999px";
+      document.body.appendChild(helper);
+      helper.select();
+      document.execCommand("copy");
+      document.body.removeChild(helper);
+    }
+    setCopiedEscalation(true);
+    window.setTimeout(() => setCopiedEscalation(false), 2200);
+  }
 
   return (
     <div className="landing-root">
@@ -181,35 +384,21 @@ export function LandingPage({ gatewayUp, onOpenApp }: LandingPageProps) {
               transition={{ duration: 0.45, delay: 0.18 }}
             >
               <div className="corridor-builder-row">
-                <label className="corridor-field">
-                  <span>From</span>
-                  <select
-                    value={customOrigin}
-                    onChange={(e) => setCustomOrigin(e.target.value)}
-                    aria-label="Origin city"
-                  >
-                    {CUSTOM_CITY_OPTIONS.map((c) => (
-                      <option key={c.code} value={c.code}>
-                        {c.code} · {c.city}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                <AirportSelect
+                  label="From"
+                  value={customOrigin}
+                  options={CUSTOM_CITY_OPTIONS}
+                  onChange={handleOriginChange}
+                  ariaLabel="Origin city"
+                />
 
-                <label className="corridor-field">
-                  <span>To</span>
-                  <select
-                    value={customDest}
-                    onChange={(e) => setCustomDest(e.target.value)}
-                    aria-label="Destination city"
-                  >
-                    {CUSTOM_CITY_OPTIONS.filter((c) => c.code !== customOrigin).map((c) => (
-                      <option key={c.code} value={c.code}>
-                        {c.code} · {c.city}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                <AirportSelect
+                  label="To"
+                  value={customDest}
+                  options={CUSTOM_CITY_OPTIONS.filter((c) => c.code !== customOrigin)}
+                  onChange={setCustomDest}
+                  ariaLabel="Destination city"
+                />
 
                 <div className="corridor-status-toggle" role="group" aria-label="Disruption type">
                   <button
@@ -243,14 +432,69 @@ export function LandingPage({ gatewayUp, onOpenApp }: LandingPageProps) {
                   type="text"
                   className="quick-flight-input"
                   value={heroInput}
-                  onChange={(e) => setHeroInput(e.target.value)}
-                  placeholder="Or type PNR / flight / Hinglish (e.g. DEL882, SG-104, Mumbai se Goa delay)..."
+                  onChange={(e) => {
+                    if (voiceError) clearVoiceError();
+                    setHeroInput(e.target.value);
+                  }}
+                  placeholder="Or type/speak PNR or Hinglish (e.g. DEL882, SG-104, Mumbai se Goa delay)..."
                   aria-label="Enter a disrupted flight, PNR, or Hinglish query"
                 />
+                <div className="hero-voice-controls">
+                  <button
+                    type="button"
+                    className="hero-voice-lang"
+                    onClick={() =>
+                      setVoiceLang((prev) => (prev === "en-IN" ? "hi-IN" : "en-IN"))
+                    }
+                    title="Switch voice recognition language between English (India) and Hinglish/Hindi"
+                    disabled={voiceListening}
+                  >
+                    {voiceLang === "hi-IN" ? "HI-IN" : "EN-IN"}
+                  </button>
+                  <button
+                    type="button"
+                    className={`hero-mic-btn ${voiceListening ? "listening" : ""}`}
+                    onClick={voiceListening ? stopListening : startListening}
+                    aria-pressed={voiceListening}
+                    aria-label={
+                      voiceListening
+                        ? "Stop voice input"
+                        : "Start Hinglish or English voice input"
+                    }
+                    title={
+                      voiceListening
+                        ? "Stop listening"
+                        : "Speak your flight, PNR, or disruption"
+                    }
+                  >
+                    {voiceListening ? <Square size={12} /> : <Mic size={14} />}
+                    {voiceListening && <span className="hero-mic-pulse" aria-hidden="true" />}
+                  </button>
+                </div>
                 <button type="submit" className="quick-flight-submit">
                   Launch in Desk
                 </button>
               </form>
+
+              {(voiceListening || voiceError) && (
+                <div className={`hero-voice-feedback ${voiceError ? "error" : "listening"}`}>
+                  <span>
+                    {voiceListening
+                      ? `Listening (${voiceLang === "hi-IN" ? "Hinglish / Hindi" : "English IN"}) — speak your flight, PNR, or route...`
+                      : voiceError}
+                  </span>
+                  {voiceError && !voiceListening && (
+                    <button
+                      type="button"
+                      className="hero-voice-dismiss"
+                      onClick={clearVoiceError}
+                      aria-label="Dismiss voice notice"
+                    >
+                      <X size={12} />
+                    </button>
+                  )}
+                </div>
+              )}
             </motion.div>
 
             <div className="hero-secondary-row">
@@ -405,6 +649,15 @@ export function LandingPage({ gatewayUp, onOpenApp }: LandingPageProps) {
               <div className="calc-total-value mono">
                 INR {totalBenefit.toLocaleString("en-IN")}
               </div>
+
+              <div className="dgca-statutory-badge" role="note" aria-label="DGCA statutory rule reference">
+                <div className="dgca-statutory-head">
+                  <Scale size={14} />
+                  <span>DGCA CAR Section 3, Series M, Part IV</span>
+                </div>
+                <p className="dgca-statutory-reason">{dynamicRuleSummary}</p>
+              </div>
+
               <p className="calc-result-note">
                 {calcDisruption === "cancelled"
                   ? "Eligible for protected zero-difference rebooking plus DGCA cancellation compensation and airport meal voucher."
@@ -425,9 +678,9 @@ export function LandingPage({ gatewayUp, onOpenApp }: LandingPageProps) {
                   <strong className="mono">INR {mealVoucher}</strong>
                 </div>
                 <div className="calc-break-row">
-                  <span>Hotel late check-in waiver value</span>
+                  <span>Hotel late check-in protection</span>
                   <strong className="mono">
-                    INR {hotelSavedEstimate.toLocaleString("en-IN")}
+                    {calcHotelProtected ? "Late fee waived" : "Not included"}
                   </strong>
                 </div>
                 <div className="calc-break-row">
@@ -436,20 +689,33 @@ export function LandingPage({ gatewayUp, onOpenApp }: LandingPageProps) {
                 </div>
               </div>
 
-              <button
-                type="button"
-                className="primary-cta-btn full-width-cta"
-                onClick={() =>
-                  onOpenApp(
-                    calcDisruption === "cancelled"
-                      ? ROUTE_PREVIEWS[0].prompt
-                      : ROUTE_PREVIEWS[1].prompt
-                  )
-                }
-              >
-                <span>Run This Scenario Live in Recovery Desk</span>
-                <ArrowRight size={15} />
-              </button>
+              <div className="calc-cta-stack">
+                <button
+                  type="button"
+                  className="primary-cta-btn full-width-cta"
+                  onClick={() =>
+                    onOpenApp(
+                      calcDisruption === "cancelled"
+                        ? ROUTE_PREVIEWS[0].prompt
+                        : ROUTE_PREVIEWS[1].prompt
+                    )
+                  }
+                >
+                  <span>Run This Scenario Live in Recovery Desk</span>
+                  <ArrowRight size={15} />
+                </button>
+                <button
+                  type="button"
+                  className="calc-draft-btn"
+                  onClick={() => {
+                    setCopiedEscalation(false);
+                    setEscalationOpen(true);
+                  }}
+                >
+                  <FileText size={14} />
+                  <span>Generate Escalation Draft</span>
+                </button>
+              </div>
             </div>
           </div>
         </section>
@@ -718,6 +984,74 @@ export function LandingPage({ gatewayUp, onOpenApp }: LandingPageProps) {
           </div>
         </section>
       </main>
+
+      {escalationOpen && (
+        <div
+          className="escalation-modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="escalation-modal-title"
+          onClick={() => setEscalationOpen(false)}
+        >
+          <div
+            className="escalation-modal-card"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="escalation-modal-head">
+              <div>
+                <div className="escalation-modal-kicker mono">
+                  DGCA CAR Section 3, Series M, Part IV
+                </div>
+                <h3 id="escalation-modal-title" className="escalation-modal-title">
+                  AirSewa &amp; Airline Grievance Escalation Draft
+                </h3>
+              </div>
+              <button
+                type="button"
+                className="escalation-close-btn"
+                onClick={() => setEscalationOpen(false)}
+                aria-label="Close escalation draft modal"
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            <p className="escalation-modal-desc">
+              Pre-filled with your selected disruption ({disruptionLabel}), block duration ({blockLabel}), and estimated statutory claim (INR {estimatedCompensation.toLocaleString("en-IN")}).
+            </p>
+
+            <textarea
+              className="escalation-draft-textarea mono"
+              readOnly
+              value={escalationDraftText}
+              rows={13}
+              aria-label="Escalation grievance draft text"
+            />
+
+            <div className="escalation-modal-actions">
+              <button
+                type="button"
+                className="primary-cta-btn"
+                onClick={handleCopyEscalationDraft}
+              >
+                {copiedEscalation ? <Check size={15} /> : <Copy size={15} />}
+                <span>
+                  {copiedEscalation ? "Copied Escalation Draft" : "Copy Escalation Draft"}
+                </span>
+              </button>
+              <a
+                href="https://airsewa.gov.in/"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="escalation-portal-link"
+              >
+                <span>Open AirSewa Portal</span>
+                <ExternalLink size={14} />
+              </a>
+            </div>
+          </div>
+        </div>
+      )}
 
       <footer className="landing-footer">
         <div className="landing-footer-inner">

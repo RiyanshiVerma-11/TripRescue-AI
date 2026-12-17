@@ -33,6 +33,7 @@ export interface FlightOptionPayload {
   seats_left: number;
   fare_difference_inr: number;
   cabin_class: string;
+  available_seats?: string[];
 }
 
 export interface AlternateFlightPayload {
@@ -44,6 +45,7 @@ export interface AlternateFlightPayload {
   seat_number: string;
   new_pnr: string;
   fare_difference_inr: number;
+  requires_approval?: boolean;
   options: FlightOptionPayload[];
   summary: string;
 }
@@ -60,6 +62,12 @@ export interface HotelCheckinPayload {
   summary: string;
 }
 
+export interface DgcaEligibilityCheck {
+  label: string;
+  detail: string;
+  met: boolean;
+}
+
 export interface DelayClaimPayload {
   success: boolean;
   claim_id: string;
@@ -67,10 +75,66 @@ export interface DelayClaimPayload {
   disrupted_flight: string;
   claim_type: string;
   eligible_amount_inr: number;
+  ticket_fare_inr?: number;
+  block_minutes?: number;
+  block_cap_inr?: number;
+  meal_voucher_inr?: number;
+  force_majeure?: boolean;
   payout_method: string;
   estimated_settlement: string;
   status: string;
+  rule_citation?: string;
+  airsewa_url?: string;
+  eligibility_checks?: DgcaEligibilityCheck[];
   summary: string;
+}
+
+export interface CabReschedulePayload {
+  success: boolean;
+  cab_booking_id: string;
+  pnr: string;
+  pickup_point: string;
+  dropoff_hotel: string;
+  flight_arrival_time: string;
+  pickup_time: string;
+  estimated_hotel_arrival: string;
+  transfer_minutes: number;
+  is_night_pickup: boolean;
+  pickup_window_note: string;
+  status: string;
+  summary: string;
+}
+
+export interface ConflictItemPayload {
+  category: string;
+  severity: "ok" | "warning" | "critical";
+  title: string;
+  detail: string;
+}
+
+export interface DownstreamConflictsPayload {
+  success: boolean;
+  pnr: string;
+  original_arrival_time: string;
+  new_arrival_time: string;
+  projected_hotel_checkin: string;
+  arrival_shift_minutes: number;
+  conflict_count: number;
+  conflicts: ConflictItemPayload[];
+  summary: string;
+}
+
+export interface LiveUgmMethodInfo {
+  name: string;
+  params: string[];
+}
+
+export interface LiveUgmSummary {
+  moduleName: string;
+  version: string;
+  runtime: string;
+  className: string;
+  methods: LiveUgmMethodInfo[];
 }
 
 export interface TraceStep {
@@ -87,6 +151,8 @@ export interface RecoveryBundle {
   flightStatus?: FlightStatusPayload;
   alternateFlight?: AlternateFlightPayload;
   hotelCheckin?: HotelCheckinPayload;
+  cabReschedule?: CabReschedulePayload;
+  downstreamConflicts?: DownstreamConflictsPayload;
   delayClaim?: DelayClaimPayload;
   transportMode: TransportMode;
 }
@@ -278,6 +344,16 @@ export async function invokeBackendTool(
       );
       return parseBackendJson(raw);
     }
+    case "confirm_alternate_flight": {
+      const raw = await TripRescueService.confirmAlternateFlight(
+        String(args.origin_code ?? ""),
+        String(args.destination_code ?? ""),
+        String(args.original_flight ?? ""),
+        String(args.selected_flight ?? ""),
+        String(args.seat_number ?? "")
+      );
+      return parseBackendJson(raw);
+    }
     case "update_hotel_checkin": {
       const raw = await TripRescueService.updateHotelCheckin(
         String(args.hotel_booking_id ?? ""),
@@ -295,6 +371,24 @@ export async function invokeBackendTool(
       );
       return parseBackendJson(raw);
     }
+    case "reschedule_airport_cab": {
+      const raw = await TripRescueService.rescheduleAirportCab(
+        String(args.pnr ?? ""),
+        String(args.arrival_time ?? ""),
+        String(args.hotel_name ?? ""),
+        String(args.destination_city ?? "")
+      );
+      return parseBackendJson(raw);
+    }
+    case "check_downstream_conflicts": {
+      const raw = await TripRescueService.checkDownstreamConflicts(
+        String(args.pnr ?? ""),
+        String(args.original_arrival_time ?? ""),
+        String(args.new_arrival_time ?? ""),
+        String(args.user_query ?? "")
+      );
+      return parseBackendJson(raw);
+    }
     default:
       throw new Error(`Unknown TripRescue tool: ${toolName}`);
   }
@@ -308,4 +402,73 @@ export async function checkGatewayHealth(): Promise<boolean> {
   } catch {
     return false;
   }
+}
+
+/** Fetch the exact npm install snippet published live by Graftcode Gateway (/npm). */
+export async function fetchLiveNpmCommand(): Promise<string> {
+  const url = GRAFT_MCP_URL.replace(/\/mcp$/, "/npm");
+  const res = await fetch(url);
+  if (!res.ok) {
+    throw new Error(`Failed to fetch /npm (HTTP ${res.status})`);
+  }
+  return (await res.text()).trim();
+}
+
+/** Fetch and parse the live UGM contract from Graftcode Gateway (/libraries). */
+export async function fetchLiveUgmSummary(): Promise<LiveUgmSummary> {
+  const url = GRAFT_MCP_URL.replace(/\/mcp$/, "/libraries");
+  const res = await fetch(url);
+  if (!res.ok) {
+    throw new Error(`Failed to fetch /libraries (HTTP ${res.status})`);
+  }
+  const raw = (await res.json()) as Array<{
+    runtimeName?: string;
+    payload?: unknown[];
+  }>;
+  const firstLib = Array.isArray(raw) ? raw[0] : undefined;
+  const libPayload = Array.isArray(firstLib?.payload) ? firstLib.payload : [];
+  const moduleName = String(libPayload[1] ?? "trip-rescue-service");
+  const version = String(libPayload[2] ?? "");
+  const runtime = String(firstLib?.runtimeName ?? "Python");
+
+  const typeDef = libPayload.find(
+    (item): item is { unifiedGraftModelType: string; payload: unknown[] } =>
+      Boolean(
+        item &&
+          typeof item === "object" &&
+          (item as { unifiedGraftModelType?: string }).unifiedGraftModelType ===
+            "TYPE_DEF"
+      )
+  );
+  const typePayload = Array.isArray(typeDef?.payload) ? typeDef.payload : [];
+  const className = String(typePayload[1] ?? "TripRescueService");
+
+  const methods: LiveUgmMethodInfo[] = [];
+  for (const node of typePayload) {
+    if (
+      node &&
+      typeof node === "object" &&
+      (node as { unifiedGraftModelType?: string }).unifiedGraftModelType ===
+        "STATIC_METHOD"
+    ) {
+      const mPayload = (node as { payload?: unknown[] }).payload;
+      if (!Array.isArray(mPayload)) continue;
+      const name = String(mPayload[0] ?? "");
+      const paramWrap = mPayload[3] as { payload?: unknown[] } | undefined;
+      const params: string[] = [];
+      if (Array.isArray(paramWrap?.payload)) {
+        for (const p of paramWrap.payload) {
+          const pPayload = (p as { payload?: unknown[] })?.payload;
+          if (Array.isArray(pPayload) && typeof pPayload[1] === "string") {
+            params.push(pPayload[1]);
+          }
+        }
+      }
+      if (name) {
+        methods.push({ name, params });
+      }
+    }
+  }
+
+  return { moduleName, version, runtime, className, methods };
 }

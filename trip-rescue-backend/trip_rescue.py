@@ -239,6 +239,27 @@ _FLIGHT_CATALOG = [
         "original_checkin": "2026-12-15T22:45:00+05:30",
         "ticket_price_inr": 5600,
     },
+    {
+        "aliases": ["sg-104", "sg104", "blr709"],
+        "route": ("BLR", "DEL"),
+        "pnr": "BLR709",
+        "flight_number": "SG-104",
+        "airline": "SpiceJet",
+        "origin_code": "BLR",
+        "origin_city": "Bengaluru",
+        "destination_code": "DEL",
+        "destination_city": "New Delhi",
+        "scheduled_departure": "2026-12-15T19:15:00+05:30",
+        "scheduled_arrival": "2026-12-15T22:00:00+05:30",
+        "status": "CANCELLED",
+        "delay_minutes": 0,
+        "reason": "Crew duty-time limit reached; zero-fare replacement seats sold out",
+        "passenger_name": "Riyanshi Sharma",
+        "hotel_name": "The Lodhi, New Delhi",
+        "hotel_booking_id": "HTL-DEL-6104",
+        "original_checkin": "2026-12-15T22:45:00+05:30",
+        "ticket_price_inr": 6400,
+    },
 ]
 
 _ALTERNATE_OPTIONS_BY_ROUTE = {
@@ -252,6 +273,7 @@ _ALTERNATE_OPTIONS_BY_ROUTE = {
             "seats_left": 4,
             "fare_difference_inr": 0,
             "cabin_class": "Economy (Protected Waiver)",
+            "available_seats": ["12A (Window)", "12C (Aisle)", "14F (Window)"],
         },
         {
             "flight_number": "6E-6412",
@@ -262,6 +284,7 @@ _ALTERNATE_OPTIONS_BY_ROUTE = {
             "seats_left": 7,
             "fare_difference_inr": 1200,
             "cabin_class": "Economy",
+            "available_seats": ["8A (Window)", "8C (Aisle)", "11F (Window)"],
         },
         {
             "flight_number": "QP-1359",
@@ -272,6 +295,7 @@ _ALTERNATE_OPTIONS_BY_ROUTE = {
             "seats_left": 9,
             "fare_difference_inr": 850,
             "cabin_class": "Economy",
+            "available_seats": ["15A (Window)", "15C (Aisle)", "18F (Window)"],
         },
     ],
     ("BOM", "GOI"): [
@@ -284,6 +308,7 @@ _ALTERNATE_OPTIONS_BY_ROUTE = {
             "seats_left": 5,
             "fare_difference_inr": 0,
             "cabin_class": "Economy (Protected Waiver)",
+            "available_seats": ["10A (Window)", "10C (Aisle)", "14F (Window)"],
         },
         {
             "flight_number": "QP-1102",
@@ -294,6 +319,7 @@ _ALTERNATE_OPTIONS_BY_ROUTE = {
             "seats_left": 8,
             "fare_difference_inr": 600,
             "cabin_class": "Economy",
+            "available_seats": ["6A (Window)", "6C (Aisle)", "11F (Window)"],
         },
     ],
     ("HYD", "CCU"): [
@@ -306,6 +332,7 @@ _ALTERNATE_OPTIONS_BY_ROUTE = {
             "seats_left": 6,
             "fare_difference_inr": 0,
             "cabin_class": "Economy (Protected Waiver)",
+            "available_seats": ["12A (Window)", "12C (Aisle)", "16F (Window)"],
         },
         {
             "flight_number": "AI-529",
@@ -316,6 +343,31 @@ _ALTERNATE_OPTIONS_BY_ROUTE = {
             "seats_left": 3,
             "fare_difference_inr": 950,
             "cabin_class": "Economy",
+            "available_seats": ["9A (Window)", "9C (Aisle)", "14F (Window)"],
+        },
+    ],
+    ("BLR", "DEL"): [
+        {
+            "flight_number": "QP-1359",
+            "airline": "Akasa Air",
+            "departure_time": "2026-12-15T21:00:00+05:30",
+            "arrival_time": "2026-12-15T23:45:00+05:30",
+            "duration_minutes": 165,
+            "seats_left": 5,
+            "fare_difference_inr": 850,
+            "cabin_class": "Economy",
+            "available_seats": ["12A (Window)", "12C (Aisle)", "14F (Window)"],
+        },
+        {
+            "flight_number": "6E-2104",
+            "airline": "IndiGo",
+            "departure_time": "2026-12-15T22:05:00+05:30",
+            "arrival_time": "2026-12-16T00:50:00+05:30",
+            "duration_minutes": 165,
+            "seats_left": 8,
+            "fare_difference_inr": 1450,
+            "cabin_class": "Economy",
+            "available_seats": ["7A (Window)", "7C (Aisle)", "11F (Window)"],
         },
     ],
 }
@@ -323,7 +375,88 @@ _ALTERNATE_OPTIONS_BY_ROUTE = {
 _ACTIVE_CLAIMS: list[dict] = []
 _HOTEL_UPDATES: dict[str, str] = {}
 _BOOKED_FLIGHTS: dict[str, str] = {}
+_CAB_BOOKINGS: dict[str, dict] = {}
 _DYNAMIC_RECORDS: dict[str, dict] = {}
+
+
+def _parse_ist_datetime(value: str) -> datetime | None:
+    raw = (value or "").strip()
+    if not raw:
+        return None
+    try:
+        dt = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=_IST)
+    return dt.astimezone(_IST)
+
+
+def _extract_user_meeting_time(
+    user_query: str, reference_dt: datetime
+) -> tuple[datetime, str] | None:
+    q = (user_query or "").strip()
+    if not q:
+        return None
+
+    context_pattern = re.search(
+        r"\b(?:meeting|call|dinner|presentation|conference|session|interview|event|subah|raat|shaam|baje)\b",
+        q,
+        re.IGNORECASE,
+    )
+    if not context_pattern:
+        return None
+
+    # Match 12h (e.g. 9am, 10:30 pm, 8 baje) or 24h (e.g. 22:15) clock expressions.
+    ampm_match = re.search(
+        r"\b(1[0-2]|0?[1-9])(?::([0-5]\d))?\s*(am|pm)\b",
+        q,
+        re.IGNORECASE,
+    )
+    hinglish_match = re.search(
+        r"\b(subah|morning|raat|night|shaam|evening)?\s*(1[0-2]|0?[1-9])(?::([0-5]\d))?\s*baje\b",
+        q,
+        re.IGNORECASE,
+    )
+    h24_match = re.search(r"\b([01]?\d|2[0-3]):([0-5]\d)\b", q)
+
+    hour: int | None = None
+    minute = 0
+    if ampm_match:
+        hour = int(ampm_match.group(1))
+        minute = int(ampm_match.group(2) or 0)
+        meridiem = ampm_match.group(3).lower()
+        if meridiem == "pm" and hour != 12:
+            hour += 12
+        elif meridiem == "am" and hour == 12:
+            hour = 0
+    elif hinglish_match:
+        period = (hinglish_match.group(1) or "").lower()
+        hour = int(hinglish_match.group(2))
+        minute = int(hinglish_match.group(3) or 0)
+        if period in ("raat", "night", "shaam", "evening") and hour < 12:
+            hour += 12
+        elif period in ("subah", "morning") and hour == 12:
+            hour = 0
+    elif h24_match:
+        hour = int(h24_match.group(1))
+        minute = int(h24_match.group(2))
+
+    if hour is None:
+        return None
+
+    base_day = reference_dt.replace(hour=hour, minute=minute, second=0, microsecond=0)
+    # Morning commitments on an evening-flight query naturally belong to the next morning.
+    if reference_dt.hour >= 12 and hour < 12:
+        base_day += timedelta(days=1)
+
+    label_kind = "dinner" if "dinner" in q.lower() else "commitment"
+    if "meeting" in q.lower():
+        label_kind = "meeting"
+    elif "call" in q.lower():
+        label_kind = "call"
+
+    return base_day, f"{base_day.strftime('%H:%M IST')} {label_kind}"
 
 
 def _seed_int(text: str) -> int:
@@ -569,6 +702,11 @@ def _generate_alternate_options(
     minute_pad = (15 - (now_ist.minute % 15)) % 15
     base_dep = now_ist + timedelta(minutes=90 + minute_pad)
 
+    seat_sets = [
+        ["12A (Window)", "12C (Aisle)", "14F (Window)"],
+        ["8A (Window)", "8C (Aisle)", "11F (Window)"],
+        ["15A (Window)", "15C (Aisle)", "18F (Window)"],
+    ]
     options: list[dict] = []
     for idx in range(3):
         prefix, airline = ordered_carriers[idx % len(ordered_carriers)]
@@ -585,9 +723,72 @@ def _generate_alternate_options(
                 "seats_left": 3 + ((seed + idx * 3) % 7),
                 "fare_difference_inr": 0 if idx == 0 else (650 + idx * 300),
                 "cabin_class": "Economy (Protected Waiver)" if idx == 0 else "Economy",
+                "available_seats": seat_sets[idx % len(seat_sets)],
             }
         )
     return options
+
+
+def _build_new_pnr(origin_code: str, flight_number: str) -> str:
+    digits = flight_number.replace("-", "")[-3:]
+    return f"TR{origin_code}{digits}"
+
+
+def _resolve_seat_label(chosen: dict, requested_seat: str) -> str:
+    available = chosen.get("available_seats") or ["12A (Window)", "12C (Aisle)", "14F (Window)"]
+    raw = (requested_seat or "").strip()
+    if not raw:
+        return available[0]
+    raw_upper = raw.upper()
+    for seat in available:
+        seat_code = seat.split(" ")[0].upper()
+        if raw_upper == seat.upper() or raw_upper == seat_code:
+            return seat
+    return raw
+
+
+def _build_alternate_payload(
+    orig: str,
+    dest: str,
+    options: list[dict],
+    chosen: dict,
+    confirmed: bool,
+    seat_label: str,
+    requires_approval: bool,
+) -> dict:
+    new_pnr = _build_new_pnr(orig, chosen["flight_number"])
+    if confirmed:
+        summary = (
+            f"Booked {chosen['airline']} {chosen['flight_number']} ({orig}->{dest}, Seat {seat_label}) "
+            f"departing {chosen['departure_time']}, arriving {chosen['arrival_time']} "
+            f"(fare difference INR {chosen['fare_difference_inr']})."
+        )
+    elif requires_approval:
+        summary = (
+            f"No zero-fare replacement seats left on {orig}->{dest}. "
+            f"Review {len(options)} paid options starting at INR {chosen['fare_difference_inr']} "
+            f"({chosen['airline']} {chosen['flight_number']}) and choose a flight to confirm."
+        )
+    else:
+        summary = (
+            f"Found {len(options)} alternate flights on {orig}->{dest} "
+            f"(earliest: {chosen['airline']} {chosen['flight_number']} at {chosen['departure_time']}, "
+            f"fare difference INR {chosen['fare_difference_inr']}). Pick a flight and seat to confirm."
+        )
+
+    return {
+        "success": True,
+        "booked_flight_number": chosen["flight_number"] if confirmed else "",
+        "booked_airline": chosen["airline"] if confirmed else "",
+        "departure_time": chosen["departure_time"],
+        "arrival_time": chosen["arrival_time"],
+        "seat_number": seat_label if confirmed else "",
+        "new_pnr": new_pnr if confirmed else "",
+        "fare_difference_inr": chosen["fare_difference_inr"],
+        "requires_approval": requires_approval,
+        "options": options,
+        "summary": summary,
+    }
 
 
 def _find_hotel_record(hotel_booking_id: str) -> dict | None:
@@ -683,33 +884,70 @@ class TripRescueService:
         original_flight: str,
         auto_book: bool,
     ) -> str:
-        """Search alternate flights for any disrupted route and optionally confirm protected rebooking."""
+        """Search alternate flights for any disrupted route and optionally confirm protected zero-fare rebooking."""
         orig = (origin_code or "").strip().upper() or "DEL"
         dest = (destination_code or "").strip().upper() or "BLR"
         options = _generate_alternate_options(orig, dest, original_flight or "")
 
         chosen = options[0]
-        new_pnr = f"TR{orig}{chosen['flight_number'].replace('-', '')[-3:]}"
-        if auto_book:
+        has_free_waiver = chosen["fare_difference_inr"] == 0
+        confirmed = bool(auto_book) and has_free_waiver
+        requires_approval = not has_free_waiver
+        seat_label = _resolve_seat_label(chosen, "")
+
+        if confirmed:
             _BOOKED_FLIGHTS[(original_flight or "").strip().upper()] = chosen["flight_number"]
 
-        action_label = "Booked" if auto_book else "Found"
-        payload = {
-            "success": True,
-            "booked_flight_number": chosen["flight_number"] if auto_book else "",
-            "booked_airline": chosen["airline"] if auto_book else "",
-            "departure_time": chosen["departure_time"],
-            "arrival_time": chosen["arrival_time"],
-            "seat_number": "12A (Window)" if auto_book else "",
-            "new_pnr": new_pnr if auto_book else "",
-            "fare_difference_inr": chosen["fare_difference_inr"],
-            "options": options,
-            "summary": (
-                f"{action_label} {chosen['airline']} {chosen['flight_number']} ({orig}->{dest}) "
-                f"departing {chosen['departure_time']}, arriving {chosen['arrival_time']} "
-                f"(fare difference INR {chosen['fare_difference_inr']})."
-            ),
-        }
+        payload = _build_alternate_payload(
+            orig=orig,
+            dest=dest,
+            options=options,
+            chosen=chosen,
+            confirmed=confirmed,
+            seat_label=seat_label,
+            requires_approval=requires_approval,
+        )
+        return json.dumps(payload)
+
+    @staticmethod
+    def confirm_alternate_flight(
+        origin_code: str,
+        destination_code: str,
+        original_flight: str,
+        selected_flight: str,
+        seat_number: str,
+    ) -> str:
+        """Confirm a traveler-selected alternate flight and seat on a disrupted route."""
+        orig = (origin_code or "").strip().upper() or "DEL"
+        dest = (destination_code or "").strip().upper() or "BLR"
+        options = _generate_alternate_options(orig, dest, original_flight or "")
+
+        target = (selected_flight or "").strip().upper().replace(" ", "")
+        target_compact = target.replace("-", "")
+        chosen = None
+        for opt in options:
+            code_upper = opt["flight_number"].upper()
+            if code_upper == target or code_upper.replace("-", "") == target_compact:
+                chosen = opt
+                break
+
+        if chosen is None:
+            raise ValueError(
+                f"Alternate flight '{selected_flight}' is not available on {orig}->{dest}."
+            )
+
+        _BOOKED_FLIGHTS[(original_flight or "").strip().upper()] = chosen["flight_number"]
+        seat_label = _resolve_seat_label(chosen, seat_number)
+
+        payload = _build_alternate_payload(
+            orig=orig,
+            dest=dest,
+            options=options,
+            chosen=chosen,
+            confirmed=True,
+            seat_label=seat_label,
+            requires_approval=False,
+        )
         return json.dumps(payload)
 
     @staticmethod
@@ -762,8 +1000,11 @@ class TripRescueService:
         claim_type: str,
         reason: str,
     ) -> str:
-        """File an airline compensation and disruption refund claim under DGCA rules."""
+        """File an airline compensation and disruption refund claim under DGCA CAR rules."""
         rec = _find_flight_by_pnr_or_code(pnr, disrupted_flight)
+        if rec is None:
+            rec = _match_flight_record(f"{pnr} {disrupted_flight}")
+
         if rec is None:
             pnr_val = (pnr or "").strip().upper() or "TRPNR1"
             flight_val = (disrupted_flight or "").strip().upper() or "FLIGHT"
@@ -772,15 +1013,96 @@ class TripRescueService:
                 if "CANCEL" in (claim_type or "").upper() or "CANCEL" in (reason or "").upper()
                 else "DELAYED"
             )
+            delay_minutes = 0 if inferred_status == "CANCELLED" else 180
+            block_minutes = 115
+            ticket_fare_inr = 5500
+            reason_text = (reason or "").strip() or "Flight schedule disruption"
         else:
             pnr_val = rec["pnr"]
             flight_val = rec["flight_number"]
             inferred_status = rec["status"]
+            delay_minutes = int(rec.get("delay_minutes") or 0)
+            ticket_fare_inr = int(rec.get("ticket_price_inr") or 5500)
+            reason_text = (reason or "").strip() or rec["reason"]
+            dep_dt = _parse_ist_datetime(rec["scheduled_departure"])
+            arr_dt = _parse_ist_datetime(rec["scheduled_arrival"])
+            if dep_dt and arr_dt and arr_dt > dep_dt:
+                block_minutes = int((arr_dt - dep_dt).total_seconds() // 60)
+            else:
+                block_minutes = _estimate_duration_minutes(rec["origin_code"], rec["destination_code"])
 
         normalized_type = (claim_type or "").strip().upper() or (
-            "CANCELLATION_COMPENSATION" if inferred_status == "CANCELLED" else "DELAY_COMPENSATION"
+            "CANCELLATION_COMPENSATION" if inferred_status == "CANCELLED" else "DELAY_ASSISTANCE"
         )
-        eligible_amount = 7500 if inferred_status == "CANCELLED" or "CANCEL" in normalized_type else 4000
+        is_cancelled = inferred_status == "CANCELLED" or "CANCEL" in normalized_type
+
+        if block_minutes <= 60:
+            block_cap_inr = 5000
+            block_tier_label = "Up to 1 hour"
+        elif block_minutes <= 120:
+            block_cap_inr = 7500
+            block_tier_label = "1 to 2 hours"
+        else:
+            block_cap_inr = 10000
+            block_tier_label = "Over 2 hours"
+
+        reason_lower = reason_text.lower()
+        is_force_majeure = any(
+            kw in reason_lower
+            for kw in ("weather", "crosswind", "fog", "storm", "cyclone", "atc", "security")
+        )
+        meal_voucher_inr = 500 if (is_cancelled or delay_minutes >= 120) else 0
+
+        if is_cancelled:
+            if is_force_majeure:
+                eligible_amount = meal_voucher_inr
+                payout_method = (
+                    f"Meal Voucher INR {meal_voucher_inr} + Free Rebooking (or INR {ticket_fare_inr:,} Full Refund)"
+                )
+            else:
+                eligible_amount = min(block_cap_inr, ticket_fare_inr)
+                payout_method = f"Original UPI / Card + Meal Voucher INR {meal_voucher_inr}"
+        else:
+            eligible_amount = meal_voucher_inr
+            payout_method = (
+                f"Meal Care INR {meal_voucher_inr} + Free Rebooking (or INR {ticket_fare_inr:,} Full Refund)"
+            )
+
+        eligibility_checks = [
+            {
+                "label": "Disruption threshold (DGCA CAR Sec 3, Series M, Part IV)",
+                "detail": (
+                    "Cancelled with < 24h airport notice — refund or alternate flight + compensation rules apply."
+                    if is_cancelled
+                    else f"Delayed {delay_minutes} min (exceeds 120 min threshold for complimentary meals and rebooking relief)."
+                ),
+                "met": True,
+            },
+            {
+                "label": "Scheduled flight block duration",
+                "detail": f"{block_minutes} min ({block_tier_label} tier -> up to INR {block_cap_inr:,} cancellation cap).",
+                "met": True,
+            },
+            {
+                "label": "Disruption cause & fare-cap calculation",
+                "detail": (
+                    f"Extraordinary weather/runway factor noted ({reason_text}); statutory cash penalty may be exempt, while free rebooking or INR {ticket_fare_inr:,} full refund still applies."
+                    if is_force_majeure
+                    else (
+                        f"Carrier-controllable disruption ({reason_text}) -> 100% of INR {ticket_fare_inr:,} fare, capped at INR {block_cap_inr:,} = INR {eligible_amount:,}."
+                        if is_cancelled
+                        else f"Delay relief provides free refreshments and alternate routing; direct cash compensation under DGCA triggers primarily on cancellations or denied boarding."
+                    )
+                ),
+                "met": not is_force_majeure and is_cancelled,
+            },
+            {
+                "label": "Airport meal care & fare protection",
+                "detail": f"INR {meal_voucher_inr} refreshment voucher + zero fare-difference protection on eligible replacement flights.",
+                "met": meal_voucher_inr > 0,
+            },
+        ]
+
         claim_seq = 8841 + len(_ACTIVE_CLAIMS)
         claim_id = f"CLM-TR-{claim_seq}"
 
@@ -790,7 +1112,7 @@ class TripRescueService:
                 "pnr": pnr_val,
                 "disrupted_flight": flight_val,
                 "claim_type": normalized_type,
-                "reason": reason,
+                "reason": reason_text,
             }
         )
 
@@ -801,12 +1123,239 @@ class TripRescueService:
             "disrupted_flight": flight_val,
             "claim_type": normalized_type,
             "eligible_amount_inr": eligible_amount,
-            "payout_method": "Original UPI / Card + Meal Voucher INR 500",
+            "ticket_fare_inr": ticket_fare_inr,
+            "block_minutes": block_minutes,
+            "block_cap_inr": block_cap_inr,
+            "meal_voucher_inr": meal_voucher_inr,
+            "force_majeure": is_force_majeure,
+            "payout_method": payout_method,
             "estimated_settlement": "3-5 business days",
             "status": "SUBMITTED_DGCA_PRIORITY",
+            "rule_citation": "DGCA CAR Section 3, Series M, Part IV",
+            "airsewa_url": "https://airsewa.gov.in/",
+            "eligibility_checks": eligibility_checks,
             "summary": (
                 f"Filed claim {claim_id} for {flight_val} (PNR {pnr_val}): "
-                f"INR {eligible_amount} eligible compensation submitted."
+                f"INR {eligible_amount:,} statutory benefit ({block_minutes}m block, DGCA CAR Sec 3 Series M Part IV)."
+            ),
+        }
+        return json.dumps(payload)
+
+    @staticmethod
+    def reschedule_airport_cab(
+        pnr: str,
+        arrival_time: str,
+        hotel_name: str,
+        destination_city: str,
+    ) -> str:
+        """Reschedule airport pickup cab to land_time + 20m exit buffer and align hotel drop-off."""
+        pnr_val = (pnr or "").strip().upper() or "TRPNR1"
+        rec = _find_flight_by_pnr_or_code(pnr_val, "")
+        arr_dt = _parse_ist_datetime(arrival_time)
+        if arr_dt is None and rec is not None:
+            arr_dt = _parse_ist_datetime(rec["scheduled_arrival"])
+        if arr_dt is None:
+            raise ValueError("Valid ISO-8601 arrival_time is required to reschedule airport cab pickup.")
+
+        pickup_dt = arr_dt + timedelta(minutes=20)
+        dropoff_dt = arr_dt + timedelta(minutes=45)
+
+        dest_code = rec["destination_code"] if rec else ""
+        city_name = (destination_city or "").strip() or (rec["destination_city"] if rec else "")
+        if not dest_code and city_name:
+            city_lower = city_name.lower()
+            for code, info in _AIRPORTS.items():
+                if city_lower in [a.lower() for a in info["aliases"]] or city_lower == info["city"].lower():
+                    dest_code = code
+                    city_name = info["city"]
+                    break
+        if not city_name and dest_code in _AIRPORTS:
+            city_name = _AIRPORTS[dest_code]["city"]
+
+        dropoff_hotel = (hotel_name or "").strip() or (
+            rec["hotel_name"] if rec else _AIRPORTS.get(dest_code, {}).get("hotel", "Destination Hotel")
+        )
+        pickup_point = (
+            f"{city_name} Airport ({dest_code}) - Arrival Cab Bay"
+            if dest_code and city_name
+            else f"{city_name or 'Destination'} Airport - Arrival Cab Bay"
+        )
+        is_night_pickup = pickup_dt.hour >= 23 or pickup_dt.hour < 5
+        pickup_window_note = (
+            "Late-night pickup window (23:00-05:00 IST) - driver wait buffer extended"
+            if is_night_pickup
+            else "Standard pickup window - driver synced to live flight arrival"
+        )
+        cab_booking_id = f"CAB-{pnr_val}"
+
+        cab_record = {
+            "success": True,
+            "cab_booking_id": cab_booking_id,
+            "pnr": pnr_val,
+            "pickup_point": pickup_point,
+            "dropoff_hotel": dropoff_hotel,
+            "flight_arrival_time": arr_dt.isoformat(),
+            "pickup_time": pickup_dt.isoformat(),
+            "estimated_hotel_arrival": dropoff_dt.isoformat(),
+            "transfer_minutes": 25,
+            "is_night_pickup": is_night_pickup,
+            "pickup_window_note": pickup_window_note,
+            "status": "RESCHEDULED",
+            "summary": (
+                f"Cab {cab_booking_id} shifted to {pickup_dt.strftime('%H:%M IST')} from {pickup_point} "
+                f"to {dropoff_hotel} (ETA {dropoff_dt.strftime('%H:%M IST')})."
+            ),
+        }
+        _CAB_BOOKINGS[pnr_val] = cab_record
+        return json.dumps(cab_record)
+
+    @staticmethod
+    def check_downstream_conflicts(
+        pnr: str,
+        original_arrival_time: str,
+        new_arrival_time: str,
+        user_query: str,
+    ) -> str:
+        """Analyze downstream dining, overnight rest, and user-specified meeting conflicts from exact arrival timestamps."""
+        pnr_val = (pnr or "").strip().upper() or "TRPNR1"
+        rec = _find_flight_by_pnr_or_code(pnr_val, "")
+
+        orig_arr_dt = _parse_ist_datetime(original_arrival_time)
+        if orig_arr_dt is None and rec is not None:
+            orig_arr_dt = _parse_ist_datetime(rec["scheduled_arrival"])
+
+        new_arr_dt = _parse_ist_datetime(new_arrival_time) or orig_arr_dt
+        if orig_arr_dt is None or new_arr_dt is None:
+            raise ValueError("Valid original_arrival_time and new_arrival_time are required.")
+
+        arrival_shift_minutes = int(round((new_arr_dt - orig_arr_dt).total_seconds() / 60))
+        hotel_checkin_dt = new_arr_dt + timedelta(minutes=45)
+
+        conflicts: list[dict] = []
+
+        # 1. Hotel kitchen / late dinner cutoff check (22:30 IST on arrival evening)
+        dinner_cutoff = orig_arr_dt.replace(hour=22, minute=30, second=0, microsecond=0)
+        if orig_arr_dt.hour >= 12 or hotel_checkin_dt.date() > orig_arr_dt.date():
+            if hotel_checkin_dt > dinner_cutoff:
+                conflicts.append(
+                    {
+                        "category": "Dining",
+                        "severity": "warning",
+                        "title": "After hotel dinner cutoff (22:30 IST)",
+                        "detail": (
+                            f"Hotel check-in at {hotel_checkin_dt.strftime('%H:%M IST')} arrives after 22:30 kitchen close "
+                            "- use your INR 500 airport meal voucher or request 24h in-room dining."
+                        ),
+                    }
+                )
+            else:
+                conflicts.append(
+                    {
+                        "category": "Dining",
+                        "severity": "ok",
+                        "title": "Hotel dinner window clear",
+                        "detail": (
+                            f"Hotel check-in at {hotel_checkin_dt.strftime('%H:%M IST')} is before the 22:30 kitchen cutoff."
+                        ),
+                    }
+                )
+
+        # 2. Overnight turnaround / morning readiness check before 09:00 IST
+        morning_anchor = (
+            (orig_arr_dt + timedelta(days=1)).replace(hour=9, minute=0, second=0, microsecond=0)
+            if orig_arr_dt.hour >= 12
+            else orig_arr_dt.replace(hour=9, minute=0, second=0, microsecond=0)
+        )
+        rest_minutes = int((morning_anchor - hotel_checkin_dt).total_seconds() // 60)
+        rest_hours_str = (
+            f"{max(0, rest_minutes) // 60}h {max(0, rest_minutes) % 60:02d}m"
+        )
+        if rest_minutes < 0:
+            conflicts.append(
+                {
+                    "category": "Morning Schedule",
+                    "severity": "critical",
+                    "title": "Misses 09:00 IST morning window",
+                    "detail": f"Hotel arrival at {hotel_checkin_dt.strftime('%H:%M IST')} lands after 09:00 IST.",
+                }
+            )
+        elif rest_minutes < 450:
+            conflicts.append(
+                {
+                    "category": "Morning Schedule",
+                    "severity": "warning",
+                    "title": "Tight overnight turnaround (< 7h 30m)",
+                    "detail": (
+                        f"Checking in at {hotel_checkin_dt.strftime('%H:%M IST')} leaves {rest_hours_str} before 09:00 IST "
+                        "- consider pushing early calls to 10:30 IST."
+                    ),
+                }
+            )
+        else:
+            conflicts.append(
+                {
+                    "category": "Morning Schedule",
+                    "severity": "ok",
+                    "title": "Morning readiness buffer OK",
+                    "detail": f"Checking in at {hotel_checkin_dt.strftime('%H:%M IST')} leaves {rest_hours_str} before 09:00 IST.",
+                }
+            )
+
+        # 3. Any explicit meeting / dinner / call time mentioned in the traveler's query
+        meeting_info = _extract_user_meeting_time(user_query, orig_arr_dt)
+        if meeting_info is not None:
+            meeting_dt, meeting_label = meeting_info
+            gap_minutes = int((meeting_dt - hotel_checkin_dt).total_seconds() // 60)
+            if gap_minutes <= 0:
+                conflicts.append(
+                    {
+                        "category": "Calendar",
+                        "severity": "critical",
+                        "title": f"Direct clash with {meeting_label}",
+                        "detail": (
+                            f"Hotel arrival at {hotel_checkin_dt.strftime('%H:%M IST')} is {abs(gap_minutes)} min after your {meeting_label}."
+                        ),
+                    }
+                )
+            elif gap_minutes < 60:
+                conflicts.append(
+                    {
+                        "category": "Calendar",
+                        "severity": "warning",
+                        "title": f"Tight buffer before {meeting_label}",
+                        "detail": f"Only {gap_minutes} min between hotel check-in ({hotel_checkin_dt.strftime('%H:%M IST')}) and your {meeting_label}.",
+                    }
+                )
+            else:
+                conflicts.append(
+                    {
+                        "category": "Calendar",
+                        "severity": "ok",
+                        "title": f"Clear for {meeting_label}",
+                        "detail": f"You reach the hotel {gap_minutes // 60}h {gap_minutes % 60:02d}m before your {meeting_label}.",
+                    }
+                )
+
+        conflict_count = sum(
+            1 for item in conflicts if item["severity"] in ("warning", "critical")
+        )
+        shift_desc = (
+            f"+{arrival_shift_minutes}m later"
+            if arrival_shift_minutes >= 0
+            else f"{abs(arrival_shift_minutes)}m earlier"
+        )
+        payload = {
+            "success": True,
+            "pnr": pnr_val,
+            "original_arrival_time": orig_arr_dt.isoformat(),
+            "new_arrival_time": new_arr_dt.isoformat(),
+            "projected_hotel_checkin": hotel_checkin_dt.isoformat(),
+            "arrival_shift_minutes": arrival_shift_minutes,
+            "conflict_count": conflict_count,
+            "conflicts": conflicts,
+            "summary": (
+                f"Landing shifts {shift_desc} (hotel ETA {hotel_checkin_dt.strftime('%H:%M IST')}): "
+                f"{conflict_count} downstream schedule alert(s) detected."
             ),
         }
         return json.dumps(payload)

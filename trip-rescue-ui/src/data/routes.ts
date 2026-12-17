@@ -23,6 +23,8 @@ export interface RoutePreview {
   statusLabel: string;
   disruptionReason: string;
   isCancelled: boolean;
+  requiresHitlApproval?: boolean;
+  hitlPrompt?: string;
   rebookFlight: string;
   rebookAirline: string;
   rebookDeparture: string;
@@ -81,12 +83,12 @@ export const ROUTE_PREVIEWS: RoutePreview[] = [
     originalCheckin: "22:00",
     hotelShift: "Check-in 00:15 (Fee waived)",
     hotelCode: "LCI-4920",
-    claimAmount: "INR 7,500",
+    claimAmount: "INR 6,850",
     claimId: "CLM-TR-8841",
     claimType: "DGCA Cancellation Compensation",
     prompt: "Meri Delhi se Bangalore wali flight cancel ho gayi, sab manage kar do",
     assistantPreview:
-      "Sab manage ho gaya! AI-505 (DEL → BLR) cancel thi. Aapko zero fare difference par AI-807 (20:45) mein Seat 12A mil gayi hai, Chancery Pavilion check-in 00:15 par shift ho gaya, aur INR 7,500 ka DGCA claim file ho gaya.",
+      "Sab manage ho gaya! AI-505 (DEL → BLR) cancel thi. Aapko zero fare difference par AI-807 (20:45) mein Seat 12A mil gayi hai, Chancery Pavilion check-in 00:15 par shift ho gaya, aur INR 6,850 ka DGCA claim (100% fare + INR 500 meal voucher) file ho gaya.",
     alternateOptions: [
       {
         flightNumber: "AI-807",
@@ -147,12 +149,12 @@ export const ROUTE_PREVIEWS: RoutePreview[] = [
     originalCheckin: "18:00",
     hotelShift: "Check-in 20:10 (Fee waived)",
     hotelCode: "LCI-7715",
-    claimAmount: "INR 4,000",
+    claimAmount: "INR 500 Care",
     claimId: "CLM-TR-8842",
-    claimType: "DGCA Delay Compensation (>3h)",
+    claimType: "DGCA Delay Relief + ₹4,900 Refund Option",
     prompt: "Mumbai se Goa wali flight delay ho gayi, hotel aur claim manage karo",
     assistantPreview:
-      "6E-419 (BOM → GOI) 210 min late thi. Protected waiver ke saath AI-663 (18:10) confirm ho gayi hai, Taj Resort Goa check-in 20:10 par shift ho gaya, aur INR 4,000 ka DGCA delay claim submit kar diya gaya.",
+      "6E-419 (BOM → GOI) 210 min late thi. Protected waiver ke saath AI-663 (18:10) confirm ho gayi hai, Taj Resort Goa check-in 20:10 par shift ho gaya, aur INR 500 meal care + full refund option submit kar diya gaya.",
     alternateOptions: [
       {
         flightNumber: "AI-663",
@@ -202,12 +204,12 @@ export const ROUTE_PREVIEWS: RoutePreview[] = [
     originalCheckin: "22:45",
     hotelShift: "Check-in 00:10 (Fee waived)",
     hotelCode: "LCI-3309",
-    claimAmount: "INR 7,500",
+    claimAmount: "INR 500 Care",
     claimId: "CLM-TR-8843",
-    claimType: "DGCA Cancellation Compensation",
+    claimType: "Weather / Runway Rebook + Meal Care",
     prompt: "Hyderabad se Kolkata flight cancel — rebook + hotel + claim",
     assistantPreview:
-      "UK-877 (HYD → CCU) crosswinds ki wajah se cancel thi. IndiGo 6E-609 (21:20) book ho gayi hai, ITC Royal Bengal check-in 00:10 par shift ho gaya bina penalty ke, aur INR 7,500 claim file ho gaya.",
+      "UK-877 (HYD → CCU) crosswinds ki wajah se cancel thi. IndiGo 6E-609 (21:20) book ho gayi hai, ITC Royal Bengal check-in 00:10 par shift ho gaya bina penalty ke, aur INR 500 meal care + free rebooking record ho gaya.",
     alternateOptions: [
       {
         flightNumber: "6E-609",
@@ -229,6 +231,64 @@ export const ROUTE_PREVIEWS: RoutePreview[] = [
         fareDiffLabel: "+INR 950",
         fareDiffInr: 950,
         hotelCheckinTime: "01:20",
+        cabin: "Economy",
+      },
+    ],
+  },
+  {
+    id: "blr-del-hitl",
+    pnr: "BLR709",
+    originCode: "BLR",
+    originCity: "Bengaluru",
+    destCode: "DEL",
+    destCity: "New Delhi",
+    flightNumber: "SG-104",
+    airline: "SpiceJet",
+    scheduledWindow: "19:15 – 22:00 IST",
+    statusLabel: "CANCELLED",
+    disruptionReason: "Crew duty-time limit reached; free replacement seats sold out",
+    isCancelled: true,
+    requiresHitlApproval: true,
+    hitlPrompt:
+      "Free replacement seats are sold out. Book Akasa Air QP-1359 (+INR 850) to continue?",
+    rebookFlight: "QP-1359 · 21:00",
+    rebookAirline: "Akasa Air",
+    rebookDeparture: "21:00",
+    rebookArrival: "23:45",
+    rebookPnr: "TRBLR359",
+    rebookTime: "Seat 12A · +INR 850",
+    hotelName: "The Lodhi, New Delhi",
+    hotelBookingId: "HTL-DEL-6104",
+    originalCheckin: "22:45",
+    hotelShift: "Check-in 00:30 (Fee waived)",
+    hotelCode: "LCI-6104",
+    claimAmount: "INR 6,400",
+    claimId: "CLM-TR-8844",
+    claimType: "DGCA Cancellation Compensation",
+    prompt: "Bangalore se Delhi SG-104 cancel ho gayi, sab manage kar do",
+    assistantPreview:
+      "SG-104 (BLR → DEL) cancel thi aur zero-fare waiver seats full thi. Aapki approval par Akasa Air QP-1359 (+INR 850, 21:00) lock ho gayi hai, The Lodhi check-in 00:30 par shift hua, aur INR 6,400 DGCA claim file ho gaya.",
+    alternateOptions: [
+      {
+        flightNumber: "QP-1359",
+        airline: "Akasa Air",
+        departure: "21:00",
+        arrival: "23:45",
+        duration: "2h 45m",
+        fareDiffLabel: "+INR 850",
+        fareDiffInr: 850,
+        hotelCheckinTime: "00:30",
+        cabin: "Economy",
+      },
+      {
+        flightNumber: "6E-2104",
+        airline: "IndiGo",
+        departure: "22:05",
+        arrival: "00:50",
+        duration: "2h 45m",
+        fareDiffLabel: "+INR 1,450",
+        fareDiffInr: 1450,
+        hotelCheckinTime: "01:35",
         cabin: "Economy",
       },
     ],
@@ -269,7 +329,7 @@ export const ORCHESTRATION_STEPS = [
     num: "02",
     title: "Lock protected alternate seat",
     method: "find_alternate_flights()",
-    desc: "Scans live options on the corridor, picks the earliest protected zero-fare-difference flight, and issues a confirmed new PNR.",
+    desc: "Scans live options on the corridor, picks the earliest protected zero-fare-difference flight, or pauses for traveler approval when paid upgrades apply.",
   },
   {
     num: "03",
@@ -288,7 +348,7 @@ export const ORCHESTRATION_STEPS = [
 export const COVERAGE_HIGHLIGHTS = [
   {
     label: "Domestic carriers",
-    value: "Air India, IndiGo, Air India Express, Akasa Air",
+    value: "Air India, IndiGo, Air India Express, Akasa Air, SpiceJet",
     detail: "Cross-airline protected waiver fallback when your original carrier cancels.",
   },
   {
@@ -298,8 +358,8 @@ export const COVERAGE_HIGHLIGHTS = [
   },
   {
     label: "DGCA eligibility",
-    value: "INR 7,500 cancel · INR 4,000 delay",
-    detail: "Includes INR 500 meal voucher and 3–5 business day UPI/Card settlement.",
+    value: "CAR Section 3, Series M, Part IV",
+    detail: "INR 5,000–10,000 cancellation caps, delay relief, INR 500 meal voucher, and 3–5 day settlement.",
   },
   {
     label: "Execution layer",
@@ -311,11 +371,11 @@ export const COVERAGE_HIGHLIGHTS = [
 export const LANDING_FAQS = [
   {
     q: "Do I have to pay a fare difference when TripRescue rebooks my flight?",
-    a: "When an airline cancels or delays beyond the DGCA threshold, TripRescue prioritizes protected-waiver seats at INR 0 fare difference first, and still surfaces secondary commercial options with exact fare differences in the Recovery Desk.",
+    a: "When an airline cancels or delays beyond the DGCA threshold, TripRescue prioritizes protected-waiver seats at INR 0 fare difference first. If zero-fare waiver seats are sold out, it pauses for explicit traveler approval before charging any fare difference.",
   },
   {
     q: "Can I type naturally in Hinglish or just drop a PNR?",
-    a: "Yes. You can write conversational Hinglish like “Meri Delhi se Bangalore wali flight cancel ho gayi”, English like “Mumbai to Goa flight delayed”, or simply enter a PNR (DEL882, BOM314, HYD501) or flight code (AI-505, 6E-419, UK-877) — or speak hands-free with the mic.",
+    a: "Yes. You can write conversational Hinglish like “Meri Delhi se Bangalore wali flight cancel ho gayi”, English like “Mumbai to Goa flight delayed”, or simply enter a PNR (DEL882, BOM314, HYD501, BLR709) or flight code (AI-505, 6E-419, UK-877, SG-104) — or speak hands-free with the mic.",
   },
   {
     q: "How does hotel late check-in protection work?",
@@ -323,6 +383,6 @@ export const LANDING_FAQS = [
   },
   {
     q: "Why are the Landing Page and the Recovery Desk separated?",
-    a: "The landing page helps travelers explore disruption scenarios, compare alternate flights, and calculate DGCA compensation without clutter. Clicking Open Recovery Desk launches a full-viewport workspace with voice rescue, session history, and live Graftcode telemetry.",
+    a: "The landing page helps travelers explore disruption scenarios, preview alternate flight choices, and estimate DGCA compensation without clutter. Clicking Open Recovery Desk launches the full workspace with live flight, hotel, and claim updates.",
   },
 ];
